@@ -1,4 +1,5 @@
 import { VERIFIED, NON_CANDIDATE_CATEGORIES, VERIFIED_CHECKED, VERIFIED_SCOPE } from './verified.ts';
+import { TOP20_PLANS } from './plans.ts';
 
 // The token radar's model: one snapshot of the protocol universe in, one ranked board out.
 //
@@ -129,9 +130,6 @@ export const MODEL_VERSION = 'radar-4';
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
 export const EARLY_ROWS = 160;
 
-/** How many live-token protocols the Live token view carries, by market cap. */
-export const LIVE_ROWS = 24;
-
 /** One category's peer pricing: how many live peers set it and what multiple it gives. */
 export interface PeerRow {
   category: string;
@@ -191,6 +189,7 @@ export interface BoardRow {
     age_days: number | null;
   };
   farm_steps: string[];
+  verdict: string | null;
 }
 
 /** The dashboard's compact view of one row, with the farm plan as board.json carries it. */
@@ -217,6 +216,7 @@ export interface RadarRow {
   curve_from_global: boolean;
   growth_multiplier: number;
   farm_steps: string[];
+  verdict: string | null;
   watchlist: boolean;
 }
 
@@ -227,8 +227,10 @@ export interface LiveRow {
   category: string | null;
   chains: string[];
   tvl_usd: number;
-  mcap_usd: number | null;
   change_7d: number | null;
+  token_status: string;
+  token: string | null;
+  source: string;
 }
 
 /** Everything the dashboard needs: the board, the live set, the curve fits, and the model it runs. */
@@ -864,6 +866,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
       age_days: s.age,
     },
     farm_steps: farmSteps(s.p, s.age).map(stepText),
+    verdict: TOP20_PLANS[s.p.slug]?.verdict ?? null,
   }));
 }
 
@@ -925,7 +928,7 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   if (c.includes('prediction')) return `Fund $${capital} and place one market position on ${name}.`;
   if (c.includes('allocator')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares.`;
   if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain}.`;
-  if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
+  if (c.includes('rwa')) return `Mint $${capital} of ${name}'s yield asset on ${chain} and hold it.`;
   if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy.`;
   if (c.includes('cedefi')) return `Deposit $${capital} into ${name}'s CeDeFi vault on ${chain} and keep the shares.`;
   if (c.includes('payment')) return `Fund a $${capital} balance in ${name} on ${chain} and make one payment through it.`;
@@ -957,70 +960,176 @@ function weeklyFor(p: SnapshotProtocol): string {
 }
 
 /**
- * A protocol's farm plan: seven steps, each an action with a cost and a time. The plan is derived from
- * the protocol's own record (category, chains, TVL, age), never from a hand-written list of names.
+ * A protocol's farm plan: five steps, each an action with a cost, a time, and
+ * an explicit risk or exit condition. The Top 20 rows get a protocol-level
+ * plan from lib/plans.ts, written from external research notes; every other
+ * row gets a generator plan whose every step varies by its own category,
+ * first chain, TVL capital tier or age. The four generic v4 steps (fresh
+ * wallet, watch announcements, claim from the official page, farm log) are
+ * gone.
+ *
+ * A row the verification already separated out (its token trades, its parent
+ * has a token, it is a stablecoin, or it is infrastructure that never
+ * launches one) gets no launch farm at all: its plan says so, with the
+ * reason, instead of pretending a launch is still to be farmed.
  */
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
+  const plan = TOP20_PLANS[p.slug];
+  if (plan) return plan.steps;
+  const status = verificationStatus(p);
+  if (status !== null && status !== 'pre-token') return separatedSteps(p, status);
   const chain = chainOf(p);
+  const name = p.name;
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
   const gas = gasFor(chain);
-  const action = actionFor(p, capital, chain);
-  const weekly = weeklyFor(p);
   return [
     {
-      text: `Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.`,
-      cost: `under ${gas.first} for the first transaction`,
-      time: '5 minutes',
-    },
-    {
-      text: action,
+      text: actionFor(p, capital, chain),
       cost: `$${capital} of capital and about ${gas.first}`,
       time: '15 minutes to set up',
     },
     {
-      text: `Make one qualifying action each week, such as ${weekly}.`,
+      text: `Make one qualifying action each week on ${chain} — such as ${weeklyFor(p)} — so the ${name} position stays active.`,
       cost: `about ${gas.weekly}`,
       time: '10 minutes a week',
     },
     {
-      text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`,
+      text: `Hold the ${name} position for at least ${hold} days ${holdReasonFor(p)}`,
       cost: `the $${capital} stays in the position`,
       time: `${hold} days`,
     },
     {
-      text: `Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.`,
-      cost: 'no fee to check, and never pay to claim',
-      time: '10 minutes',
+      text: exitFor(p),
+      cost: `about ${gas.first} to exit`,
+      time: '10 minutes, plus the settlement wait',
     },
     {
-      text: `Watch the protocol's own announcements for points campaigns and snapshot dates, and note each campaign window in the farm log.`,
-      cost: 'nothing',
-      time: '10 minutes a week',
-    },
-    {
-      text: `Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.`,
-      cost: 'nothing but the log',
-      time: '5 minutes',
+      text: riskFor(p),
+      cost: `the $${capital} stays at risk until redeemed`,
+      time: 'ongoing',
     },
   ];
 }
 
-/** The live-token protocols, by market cap, for the dashboard's Live token view. */
-export function liveRows(snapshot: Snapshot): LiveRow[] {
-  return snapshot.protocols
-    .filter((p) => !isPreToken(p) && p.category !== 'CEX')
-    .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0) || b.tvl_usd - a.tvl_usd)
-    .slice(0, LIVE_ROWS)
-    .map((p) => ({
-      slug: p.slug,
-      name: p.name,
-      category: p.category,
-      chains: p.chains,
-      tvl_usd: p.tvl_usd,
-      mcap_usd: p.mcap_usd,
-      change_7d: p.change_7d,
-    }));
+/** The plan for a row the verification separated out: no launch to farm, and why. */
+function separatedSteps(p: SnapshotProtocol, status: TokenStatus): FarmStep[] {
+  const reason =
+    status === 'Already Traded'
+      ? `${p.name} already trades, so there is no launch left to farm.`
+      : status === 'Parent Token'
+        ? `${p.name} is covered by a parent token that already trades, so there is no launch left to farm.`
+        : status === 'Stablecoin'
+          ? `${p.name} is a stablecoin, not a protocol waiting to launch a token.`
+          : `${p.name} is infrastructure that never launches a protocol token.`;
+  return [
+    {
+      text: `${reason} Do not farm it for a token launch.`,
+      cost: 'nothing — no position to open',
+      time: '5 minutes to read the status',
+    },
+    {
+      text: `The board keeps the ${p.name} row only so the separation is auditable: it was checked against the live market on ${VERIFIED_CHECKED} and set aside with an implied value near zero.`,
+      cost: 'nothing',
+      time: '5 minutes',
+    },
+    {
+      text:
+        status === 'Already Traded'
+          ? `If you still want exposure, buy ${p.name}'s token on its own market — price it as a trading asset, not on a launch.`
+          : status === 'Parent Token'
+            ? `If you still want exposure, buy the parent token on its own market — price it as a trading asset, not on a ${p.name} launch.`
+            : status === 'Stablecoin'
+              ? `If you still want exposure, treat ${p.name} as a stablecoin position — price it on its peg and its reserves, not on a launch.`
+              : `If you still want exposure to the infrastructure ${p.name} provides, treat it as an ordinary infrastructure position — price it on its own usage, not on a launch.`,
+      cost: 'whatever capital you choose, and gas on its chain',
+      time: '15 minutes to set up',
+    },
+  ];
+}
+
+/** The category's one risk, in the words a farmer can act on. */
+function riskFor(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  const name = p.name;
+  if (c.includes('risk curat') || c.includes('curator') || c.includes('allocator'))
+    return `Risk: curator risk — the curator picks the markets and caps, so a bad collateral call or oracle failure lands on depositors, and withdrawals wait on market liquidity; check the vault's largest market before depositing into ${name}.`;
+  if (c.includes('lending') || c.includes('cdp') || c.includes('collateral'))
+    return `Risk: liquidation risk — a sharp collateral move can liquidate the position, so keep the health factor well above the minimum and do not max out the borrow on ${name}.`;
+  if (c.includes('dex') || c.includes('liquidity manager'))
+    return `Risk: impermanent-loss risk — a concentrated position earns fees only while the price stays in range, and out-of-range capital earns nothing; check the pool's range before providing liquidity to ${name}.`;
+  if (c.includes('rwa'))
+    return `Risk: redemption risk — RWA vaults often settle in days (T+2 or longer) and depend on off-chain custodians; read the redemption window for ${name} before depositing.`;
+  if (c.includes('restak') || c.includes('staking'))
+    return `Risk: slashing and unbonding risk — delegated stake can be slashed for operator misbehaviour and withdrawals take days to weeks; read the epoch and unbonding terms for ${name} first.`;
+  if (c.includes('basis trad'))
+    return `Risk: basis risk — funding rates can flip and the delta-neutral book can lose money in stressed markets; the synthetic dollar is not a guaranteed $1, so do not treat ${name} as a savings account.`;
+  if (c.includes('bridge'))
+    return `Risk: bridge risk — a bridge is only as safe as its validators and its contracts; bridge only what you need for ${name} and do not leave funds sitting in the bridge.`;
+  if (c.includes('yield') || c.includes('farm'))
+    return `Risk: strategy risk — the yield comes from a strategy that can underperform or break; check what ${name} actually holds before depositing, and exit if withdrawals pause.`;
+  if (c.includes('perpetual') || c.includes('derivative') || c.includes('options'))
+    return `Risk: leverage risk — a small move against a margined position wipes it; keep the position small on ${name} and never add margin to a losing trade.`;
+  return `Risk: smart-contract risk — the position sits in contracts that can carry faults; size it so a total loss is survivable, and exit ${name} if the protocol pauses withdrawals.`;
+}
+
+/** Why the hold lasts that long, by category: the wait has a reason, not just a number. */
+function holdReasonFor(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  if (c.includes('staking') || c.includes('restak')) return 'so the stake accrues a full epoch of rewards.';
+  if (c.includes('dex') || c.includes('liquidity manager')) return 'so the position earns fees across more than one snapshot.';
+  if (c.includes('lending') || c.includes('cdp') || c.includes('collateral')) return 'so the borrow history is counted, not a single deposit.';
+  if (c.includes('rwa')) return 'so the yield accrues past the first redemption window.';
+  if (c.includes('bridge')) return 'so the bridged funds are used, not bridged straight back.';
+  if (c.includes('perpetual') || c.includes('derivative') || c.includes('options')) return 'so the margin position survives more than one funding cycle.';
+  if (c.includes('governance')) return 'so the lock covers at least one full vote.';
+  return 'so the activity is counted in more than one snapshot.';
+}
+
+/** How to get out, by category: every exit has its own settlement wait and its own trap. */
+function exitFor(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  const name = p.name;
+  if (c.includes('restak') || c.includes('staking'))
+    return `Exit by requesting unstaking in ${name}'s own app — withdrawals take an unbonding period, not an instant, and the receipt token stops earning the moment you request.`;
+  if (c.includes('rwa'))
+    return `Exit by redeeming through ${name}'s own app — RWA redemptions settle in days (T+2 or longer) and depend on off-chain custodians, so request early and never pay a third-party claim link.`;
+  if (c.includes('dex') || c.includes('liquidity manager'))
+    return `Exit by removing liquidity in ${name}'s own app; a concentrated position pulled out of range realises the impermanent loss, so check the range before you pull it.`;
+  if (c.includes('lending') || c.includes('cdp') || c.includes('collateral'))
+    return `Exit by repaying any borrow first, then withdrawing the collateral in ${name}'s own app; withdrawing while a borrow is open can leave the position undercollateralised.`;
+  if (c.includes('bridge'))
+    return `Exit by bridging the funds back through ${name} itself; do not leave funds sitting in the bridge once the farm ends.`;
+  if (c.includes('perpetual') || c.includes('derivative') || c.includes('options'))
+    return `Exit by closing the position in ${name}'s own app before withdrawing margin; never withdraw margin from an open position.`;
+  if (c.includes('governance'))
+    return `Exit by unlocking in ${name}'s own app once the lock expires; an early unlock, where one exists, usually forfeits the voting rewards.`;
+  return `Before you withdraw, check ${name}'s own redemption or unstaking terms — some vaults settle in days, not instantly — and redeem through the protocol's own app, never a third-party claim link.`;
+}
+
+/** The separated rows, for the dashboard's Live / Excluded view: every board row the real-world
+ * verification flagged, biggest TVL first, with the status, the token it rests on and the
+ * evidence that decided it. These are the rows the board sank to ranks 184-200. */
+export function liveRows(board: BoardRow[]): LiveRow[] {
+  return board
+    .filter((r) => r.token_status !== 'pre-token')
+    .sort((a, b) => b.tvl_usd - a.tvl_usd)
+    .map((r) => {
+      const v = VERIFIED[r.slug];
+      return {
+        slug: r.slug,
+        name: r.name,
+        category: r.category,
+        chains: r.chains,
+        tvl_usd: r.tvl_usd,
+        change_7d: r.change_7d,
+        token_status: r.token_status,
+        token: v ? v.token : null,
+        source: v
+          ? v.source
+          : 'Canonical Bridge: a bridge moves assets between chains and by design never launches a protocol token (checked 2026-12-06).',
+      };
+    });
 }
 
 /** A board row's compact form for data.js, with the farm plan as board.json carries it. */
@@ -1048,6 +1157,7 @@ export function radarRow(row: BoardRow, watchlist: boolean): RadarRow {
     curve_from_global: row.model.curve_from_global,
     growth_multiplier: row.model.growth_multiplier,
     farm_steps: row.farm_steps,
+    verdict: row.verdict,
     watchlist,
   };
 }
@@ -1106,7 +1216,7 @@ export function categorySummary(snapshot: Snapshot, peers: PeerTable): CategoryO
 
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const board = buildBoard(snapshot, model);
-  const live = liveRows(snapshot);
+  const live = liveRows(board);
   const peers = buildPeerTable(snapshot, model);
   const curves = fitCurves(snapshot, model);
   const validation = validateCurves(snapshot, model);

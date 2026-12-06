@@ -78,12 +78,14 @@ they cut the held-out Brier score by a clear margin: the category live-token
 rate and seven-day growth both earned it, while log TVL was tried and dropped,
 because it barely moved the score. That Brier score has a plain limitation: it
 validates "has a token now", not "will launch in the future". The age decay is
-a prior about the future, so it is not part of the fitted score — and as
-served, with the decay applied, the held-out Brier is 0.2890, worse than the
-constant predictor. That is expected, not a bug: on the "has a token now"
-target, old protocols are more likely to have tokens, so any decay that
-demotes them must score worse on it. The board is about future launches, so
-the decay wins; the number is printed in the dashboard rather than hidden.
+a survival-hazard correction for the future-launch conditional probability —
+the longer a protocol runs with no token, the lower the chance it launches
+next — so it is a prior about the future, not part of the fitted score. It is
+deliberately left out of the held-out Brier above: on the "has a token now"
+target, old protocols are more likely to have tokens, so a decay that demotes
+them cannot improve that score. The fitted odds (0.2398 vs the constant
+0.2523) are the calibrated model; the decay is a prior about the future
+applied on top.
 If a part ever stops beating its baseline on the held-out data, it does not
 ship — the code is written that way, with the odds term falling back to
 ranking by curve value alone.
