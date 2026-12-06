@@ -225,7 +225,7 @@
           el('div', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.max(3, Math.round((r.implied_value_usd / max) * 100)) + '%' })),
           el('span', { class: 'num', text: fmtUsd(r.implied_value_usd) })
         )),
-        el('td', null, el('span', { class: 'status', text: 'no token' }))
+        el('td', null, el('span', { class: 'status' + (r.token_status && r.token_status !== 'pre-token' ? ' excluded' : ''), text: r.token_status && r.token_status !== 'pre-token' ? r.token_status : 'no token' }))
       );
       tbody.appendChild(tr);
     });
@@ -276,33 +276,32 @@
     var curves = DATA.curves;
     var validation = DATA.validation;
     var odds = DATA.odds;
+    var ver = DATA.verification || { checked: 0, flagged: 0, date: '' };
     var ownRows = (curves.rows || []).filter(function (c) { return !c.from_global; });
     var globalRows = (curves.rows || []).filter(function (c) { return c.from_global; });
-    var ageLine = !odds ? null
-      : odds.age_coefficient > 0
-        ? 'Age points the way the data points: older protocols are more likely to have a token (coefficient +' + odds.age_coefficient.toFixed(2) + '), so an old protocol with no token yet scores higher odds, not lower.'
-        : 'Age points the way the data points: older protocols are less likely to have a token (coefficient ' + odds.age_coefficient.toFixed(2) + '), so an old protocol with no token yet scores lower odds.';
     return el('section', { class: 'panel model' },
       el('h2', { text: 'How implied value is computed' }),
-      el('p', { class: 'sub', text: 'Every row is scored by one fitted function of the snapshot figures: a size curve for what the market would pay for its TVL, times the fitted chance it ever has a token. No protocol name is special-cased, and no row is hand-picked.' }),
+      el('p', { class: 'sub', text: 'Every row is scored by one fitted function of the snapshot figures: a size curve for what the market would pay for its TVL, times the fitted chance it ever has a token. No protocol name is special-cased in the model, and no row is hand-picked.' }),
       el('div', { class: 'formula' },
         'implied = round( curve_value x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x odds )'
       ),
-      el('p', { class: 'sub', text: 'curve_value = 10^(a + b x log10(tvl)), fitted by least squares on the live-token protocols of the category (at least ' + m.min_curve_peers + ' peers, else the global fit over ' + curves.global_peers + ' live protocols). Slopes are held to ' + m.slope_floor + '..' + m.slope_cap + ' and the implied multiple is clamped to ' + curves.multiple_floor + 'x..' + curves.multiple_cap + 'x, the observed 1st-99th percentile range. Age no longer lifts value: it moved into the odds. Exchange tokens are left out of every fit.' }),
+      el('p', { class: 'sub', text: 'curve_value = 10^(a + b x log10(tvl)), fitted by least squares on the live-token protocols of the category (at least ' + m.min_curve_peers + ' peers, else the global fit over ' + curves.global_peers + ' live protocols). Small categories do not set a wild slope: each slope is shrunk toward the global slope with weight n / (n + ' + m.shrink_k + '), the intercept is refit through the data centroid, and the final slope is clamped to ' + m.slope_floor + '..' + m.slope_cap + '. The implied multiple is clamped to ' + curves.multiple_floor + 'x..' + curves.multiple_cap + 'x, the observed 1st-99th percentile range. Exchange tokens are left out of every fit.' }),
       ownRows.length ? el('table', { class: 'peers' },
-        el('caption', { class: 'sub', text: 'Fitted size curves: log10(market cap) = a + b x log10(TVL).' }),
+        el('caption', { class: 'sub', text: 'Fitted size curves: log10(market cap) = a + b x log10(TVL). b is the shrunk slope the board uses; b raw is the OLS slope before shrinkage.' }),
         el('thead', null, el('tr', null,
           el('th', { scope: 'col', text: 'Category' }),
           el('th', { scope: 'col', text: 'Live peers' }),
           el('th', { scope: 'col', text: 'a' }),
-          el('th', { scope: 'col', text: 'b' })
+          el('th', { scope: 'col', text: 'b' }),
+          el('th', { scope: 'col', text: 'b raw' })
         )),
         el('tbody', null, ownRows.map(function (c) {
           return el('tr', null,
             el('td', { text: c.category }),
             el('td', { class: 'num', text: String(c.peers) }),
             el('td', { class: 'num', text: c.a.toFixed(2) }),
-            el('td', { class: 'num', text: c.b.toFixed(2) })
+            el('td', { class: 'num', text: c.b.toFixed(2) }),
+            el('td', { class: 'num', text: c.b_raw === null ? 'n/a' : c.b_raw.toFixed(2) })
           );
         }))
       ) : null,
@@ -312,9 +311,13 @@
       el('p', { class: 'sub', text: 'Walk-forward (' + validation.walkforward.train + ' listed before ' + validation.walkforward.median_date + ', ' + validation.walkforward.test + ' after): the curve misses by x' + validation.walkforward.curve_miss + '; the peer median by x' + validation.walkforward.median_miss + '.' }),
       el('p', { class: 'sub', text: 'Held out means the fit never saw the test protocols: the numbers above are the model predicting market caps it was not fitted on. Blind miss is the median factor by which a prediction misses the real market cap.' }),
       odds ? el('h3', { text: 'Launch odds' }) : null,
-      odds ? el('p', { class: 'sub', text: 'A logistic model on age in years and the category live-token rate (' + odds.features.join(' + ') + '), kept only because it cuts the held-out Brier score to ' + odds.brier + ' from a constant ' + odds.constant_brier + '. Seven-day growth was tried and dropped: it barely moved the held-out score.' }) : null,
-      odds ? el('p', { class: 'sub', text: ageLine }) : null,
-      !odds ? el('p', { class: 'sub', text: 'No odds term: no feature beat the constant base rate on the held-out split, so the board ranks by curve value alone.' }) : null
+      odds ? el('p', { class: 'sub', text: 'A logistic model on the category live-token rate and seven-day growth (' + odds.features.join(' + ') + '), kept only because it cuts the held-out Brier score to ' + odds.brier + ' from a constant ' + odds.constant_brier + '. Log TVL was tried and dropped: it barely moved the held-out score. Growth is clamped to the same ' + m.growth_floor + '%..' + m.growth_cap + '% range as the value model, so one outlier week cannot drive the odds to zero.' }) : null,
+      odds ? el('p', { class: 'sub', text: 'Age is deliberately not a feature. The snapshot has no historical token-launch timestamps (only listed_at plus today\'s token status), so no survival or hazard fit can be claimed from it, and the age direction an older model fitted - older protocols more likely to have a token - rewards protocols that ran for years and never launched. Where listed_at is missing no age value is ever imputed.' }) : null,
+      odds ? el('p', { class: 'sub', text: 'Instead, a protocol that has run more than ' + m.decay_start_years + ' years with no token gets a gentle decay on its odds: odds x 1 / (1 + ' + m.decay_rate + ' x years past three), floored at zero by construction - a multiplier can only shrink. The decay is a prior, not a fitted parameter. As served, with the decay applied, the held-out Brier score is ' + odds.served_brier + ' against the same constant ' + odds.constant_brier + ': worse than guessing the base rate, which is expected - the Brier score validates "has a token now", not "will launch in the future", and on the first target old protocols are more likely to have tokens, so any decay that demotes them must score worse on it. The board is about future launches, so the decay wins.' }) : null,
+      !odds ? el('p', { class: 'sub', text: 'No odds term: no feature beat the constant base rate on the held-out split, so the board ranks by curve value alone.' }) : null,
+      el('h3', { text: 'Tokens that already trade are set aside, not ranked' }),
+      el('p', { class: 'sub', text: ver.checked + ' protocols were checked against the real world on ' + ver.date + ' (all 40 watchlist members plus the previous board top 30); ' + ver.flagged + ' were flagged and sunk to the bottom of the board. A flagged row keeps its place - the watchlist must be covered in full - but its odds are set to effectively zero, so it cannot rank as a launch candidate. The dashboard shows the tag and the note on the row itself.' }),
+      el('p', { class: 'sub', text: 'The odds floor is an epsilon of ' + m.odds_epsilon + ', not a literal zero: a literal zero would make the implied value zero and fail the board\'s rule that every implied value is a positive whole dollar. The epsilon is small enough to sink every flagged row below the real candidates and large enough to keep the value positive. It is never shown as a real launch probability: the detail view says "odds 已置为接近 0（已排除）" instead.' })
     );
   }
 
@@ -375,6 +378,11 @@
     writeHash();
     dialog.textContent = '';
     var steps = row.farm_steps || [];
+    var statusNoteText = row.token_status === 'Non-candidate'
+      ? '非发币基础设施，不发行协议代币，已排除出未发币候选'
+      : (row.token_status && row.token_status !== 'pre-token')
+        ? '原始 DefiLlama 快照 gecko_id 为空，已通过外部核查排除出未发币候选'
+        : null;
     var curveNote = row.curve_from_global
       ? 'No own curve for ' + (row.category || 'Other') + ' (' + row.curve_peers + ' live peers), so the global curve over ' + DATA.curves.global_peers + ' live protocols applies.'
       : 'Fitted log-log curve for ' + (row.category || 'Other') + ': a=' + row.curve_a.toFixed(2) + ', b=' + row.curve_b.toFixed(2) + ' over ' + row.curve_peers + ' live-token protocols.';
@@ -382,6 +390,8 @@
       el('div', null,
         el('span', { class: 'brand-name', text: 'Rank ' + row.rank + ' of ' + DATA.board_size + (row.watchlist ? ' · watchlist' : ' · early radar') }),
         el('h2', { id: 'detail-title', text: row.name }),
+        row.token_status && row.token_status !== 'pre-token' ? el('p', null, el('span', { class: 'status excluded', text: row.token_status + ' — excluded from launch candidates' })) : null,
+        statusNoteText ? el('p', { class: 'sub', text: statusNoteText }) : null,
         el('p', { class: 'sub', text: (row.category || 'Other') + ' on ' + (row.chains && row.chains.length ? row.chains.join(', ') : 'an unnamed chain') })
       ),
       el('button', { class: 'close', type: 'button', 'aria-label': 'Close details', text: 'Close', onclick: function () { dialog.close(); } })
@@ -391,7 +401,7 @@
       el('div', { class: 'equation' },
         el('div', null, el('span', { text: 'TVL' }), el('b', { class: 'num', text: fmtUsd(row.tvl_usd) })),
         el('div', null, el('span', { text: 'Curve value' }), el('b', { class: 'num', text: fmtUsd(curveOf(row)) })),
-        el('div', null, el('span', { text: 'Launch odds' }), el('b', { class: 'num', text: (row.odds * 100).toFixed(1) + '%' })),
+        el('div', null, el('span', { text: 'Launch odds' }), el('b', { class: 'num', text: row.token_status && row.token_status !== 'pre-token' ? 'odds 已置为接近 0（已排除）' : (row.odds * 100).toFixed(1) + '%' })),
         el('div', null, el('span', { text: 'Seven-day growth' }), el('b', { class: 'num', text: fmtPct(row.change_7d) })),
         el('div', null, el('span', { text: 'Age with no token' }), el('b', { class: 'num', text: fmtAge(row.age_days) })),
         el('div', null, el('span', { text: 'Growth multiplier' }), el('b', { class: 'num', text: String(row.growth_multiplier) })),

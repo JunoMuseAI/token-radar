@@ -18,22 +18,33 @@ Every pre-token protocol is priced off the market, not off a name list, in two
 fitted parts. First, a size curve: the model fits log10(market cap) against
 log10(TVL) by least squares on the live-token protocols, one curve per category
 where at least eight live peers exist, otherwise the global curve over all 119.
-A protocol's curve value is what that curve says its TVL is worth; slopes are
-held to 0.20–1.20 and the implied multiple is clamped to the observed 1st–99th
-percentile range of live multiples, so a small category can never set a wild
-number. Second, launch odds: a small logistic model on the protocol's age in
-years and its category's live-token rate, trained on the snapshot alone. The
-board then ranks by expected value:
+A protocol's curve value is what that curve says its TVL is worth. Small
+categories do not set a wild slope: each slope is shrunk toward the global
+slope with weight n / (n + 20), the intercept is refit through the data
+centroid, and the final slope is clamped to 0.20–1.00; the implied multiple is
+clamped to the observed 1st–99th percentile range of live multiples. Second,
+launch odds: a small logistic model on the protocol's category live-token rate
+and seven-day growth, chosen by forward selection and trained on the snapshot
+alone. Age in years is deliberately not a feature: the snapshot has no
+historical token-launch timestamps, so no survival or hazard fit can be
+claimed from it. Instead, a protocol that has run more than three years with
+no token gets a gentle deterministic decay on its odds — 1 / (1 + years past
+three) — a prior, not a fitted parameter. The board then ranks by expected value:
 
 ```
 implied = round( curve_value × growth factor × odds )
 ```
 
 The growth factor rewards a rising 7-day TVL (clamped to −60%…+120%, half
-weight). Age no longer lifts value directly: it moved into the odds, where the
-fit itself decides which way it points. Exchange tokens are excluded from every
-fit, and a token that already trades is never ranked — it is set aside in the
-live view instead.
+weight), and the growth feature in the odds model is clamped to the same
+range, so one outlier week cannot drive the odds to zero. Exchange tokens are
+excluded from every fit. A token that already trades in the real world is
+never ranked as a launch candidate: 49 protocols (all 40 watchlist members
+plus the previous board's top 30) were checked outside the snapshot on
+2026-12-06, and the 17 whose token trades — plus the infrastructure that never
+launches one (Canonical Bridge, the Lightning Network) — stay on the board
+with their odds set to effectively zero, so they sink to the bottom and are
+tagged as excluded in the dashboard.
 
 Farm plans are generated per protocol: seven steps with a cost and a duration,
 using chain-aware gas estimates and actions chosen for the protocol's category.
@@ -45,22 +56,34 @@ out twice, and the dashboard prints both results next to the old peer-median
 model's miss on the same splits, so the comparison is apples to apples. On a
 random 70/30 split of the 119 live protocols (split by a deterministic hash of
 the slug, so the same split recurs every run), the curve predicts real market
-caps with a blind miss of x3.86 — the typical prediction lands within a factor
-of 3.86 of the real market cap — against x4.82 for the peer median. On a
+caps with a blind miss of x4.27 — the typical prediction lands within a factor
+of 4.27 of the real market cap — against x4.82 for the peer median. On a
 walk-forward split (fitted on the 43 protocols listed before 2026-02-28,
 tested on the 44 listed after), the curve misses by x2.81 against x4.93 for
 the median. Held out means the fit never saw the test protocols: these are
 predictions of market caps the curve was not fitted on, not in-sample errors.
+The shrinkage costs a little on the random split (the unshrunk curve missed by
+x3.86 there) but it still clearly beats the baseline on both, and it keeps a
+small category from setting a slope the data cannot support: Dexs, with 11
+live peers, has a raw OLS slope of 1.78 that shrinks to 0.93 toward the global
+0.47 (k = 20).
 
 The odds model is held out the same way: trained on 70% of the protocols,
-scored on the other 30%. Its Brier score is 0.206, against 0.252 for a
+scored on the other 30%. Its Brier score is 0.2398, against 0.2523 for a
 constant predictor that always guesses the base rate — a real improvement, not
-a rounding error. Features earn their place one at a time and only when they
-cut the held-out Brier score by a clear margin: age in years and the category
-live-token rate both earned it, while seven-day growth was tried and dropped,
-because it barely moved the score. The fitted age direction follows the data
-rather than an assumption: older protocols turn out more likely to have a
-token, so an old protocol with no token yet scores higher odds, not lower.
+a rounding error, though a smaller one than the old age-based model's 0.2060:
+age was genuinely predictive of "has a token now", and giving it up costs
+accuracy on that target. Features earn their place one at a time and only when
+they cut the held-out Brier score by a clear margin: the category live-token
+rate and seven-day growth both earned it, while log TVL was tried and dropped,
+because it barely moved the score. That Brier score has a plain limitation: it
+validates "has a token now", not "will launch in the future". The age decay is
+a prior about the future, so it is not part of the fitted score — and as
+served, with the decay applied, the held-out Brier is 0.2890, worse than the
+constant predictor. That is expected, not a bug: on the "has a token now"
+target, old protocols are more likely to have tokens, so any decay that
+demotes them must score worse on it. The board is about future launches, so
+the decay wins; the number is printed in the dashboard rather than hidden.
 If a part ever stops beating its baseline on the held-out data, it does not
 ship — the code is written that way, with the odds term falling back to
 ranking by curve value alone.

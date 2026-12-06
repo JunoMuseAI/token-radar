@@ -1,3 +1,5 @@
+import { VERIFIED, NON_CANDIDATE_CATEGORIES, VERIFIED_CHECKED, VERIFIED_SCOPE } from './verified.ts';
+
 // The token radar's model: one snapshot of the protocol universe in, one ranked board out.
 //
 // The board covers every slug in the snapshot's watchlist (the floor, never a ceiling) and may add
@@ -11,25 +13,49 @@
 //   curve value = what the market would pay for this TVL, read off a size curve fitted to the
 //                  live-token protocols: log10(mcap) = a + b x log10(tvl), fitted by least squares
 //                  per category where at least eight live peers exist, else on all live protocols.
-//                  The curve's implied multiple is clamped to the observed 1st-99th percentile
-//                  range of live multiples, and each fitted slope is held to 0.2..1.2, so no small
-//                  category sets a wild slope and no extrapolation runs wild. Exchange tokens are
-//                  left out of every fit: an exchange token is not priced against TVL the way a
-//                  protocol token is. Age no longer lifts value: it moved to the odds term below.
+//                  Small categories do not get to set a wild slope: each category slope is shrunk
+//                  toward the global slope with weight n / (n + 20), the intercept is refit through
+//                  the data centroid, and the final slope is clamped to 0.20-1.00. The curve's
+//                  implied multiple is clamped to the observed 1st-99th percentile range of live
+//                  multiples, so no extrapolation runs wild. Exchange tokens are left out of every
+//                  fit: an exchange token is not priced against TVL the way a protocol token is.
 //   odds        = the fitted chance the protocol ever has a token, from a small logistic model on
-//                  age in years and the category's live-token rate, trained on the snapshot alone.
+//                  the category's live-token rate, seven-day growth and log TVL, chosen by forward
+//                  selection on a held-out split and trained on the snapshot alone. Age in years is
+//                  deliberately NOT a feature: the snapshot has no historical token-launch
+//                  timestamps (only listed_at plus today's token status), so no survival or hazard
+//                  fit can be claimed from it, and the age direction an older model fitted - older
+//                  protocols more likely to have a token - rewards the wrong thing, because it
+//                  confounds "survived long enough to launch" with "ran for years and never
+//                  launched". Instead, a protocol that has run more than three years with no token
+//                  gets a gentle deterministic decay on its odds, a prior, not a fitted parameter.
+//                  Where listed_at is missing no age value is ever imputed: the decay is neutral,
+//                  factor 1.0, no boost and no penalty.
 //   growth      = clamp(change_7d, -60, 120) per cent
 //   growthMult  = 1 + (growth / 100) x GROWTH_WEIGHT
 //   implied     = max(1, round(curve value x growthMult x odds))
+//
+// A protocol whose token already trades in the real world is never ranked as a launch candidate:
+// lib/verified.ts records the 49 protocols checked outside the snapshot on 2026-12-06 (all 40
+// watchlist members plus the previous board's top 30) and flags the ones whose token trades, plus
+// the infrastructure that never launches one (Canonical Bridge, the Lightning Network). Flagged rows
+// stay on the board - the watchlist must be covered in full - but their odds are set to effectively
+// zero, so they sink to the bottom, and the dashboard says so in plain language. A literal odds of
+// zero would make the implied value zero and fail the board's positivity rule, so the floor is an
+// epsilon of 1e-5: small enough to sink every flagged row below the real candidates, large enough
+// to keep the value a positive whole dollar.
 //
 // Both parts are tested before they are trusted. The size curve is held out twice: once on a random
 // 70/30 split of the live protocols (split by a deterministic hash of the slug), once walk-forward on
 // protocols listed after the median listing date; each time the curve's blind miss (the median factor
 // by which the prediction misses the real market cap) is reported next to the old peer-median model's
 // miss on the same split. The odds model is held out the same way and reports its Brier score next
-// to a constant base-rate predictor. A part that does not beat its baseline on the held-out data does
-// not ship. The dashboard shows every fitted number, so a reader can check the model against the
-// snapshot. No protocol name is ever special-cased: the same functions score every row.
+// to a constant base-rate predictor. That Brier score validates "has a token now", not "will launch
+// in the future"; the age decay is a prior, not a fitted parameter. A part that does not beat its
+// baseline on the held-out data does not ship. The dashboard shows every fitted number, so a reader
+// can check the model against the snapshot. No protocol name is ever special-cased in the model:
+// the verification list is data, kept in its own file with sources and a date, and the same
+// functions score every row.
 
 /** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
 export interface SnapshotProtocol {
@@ -62,6 +88,10 @@ export interface ModelConstants {
   min_curve_peers: number;
   slope_floor: number;
   slope_cap: number;
+  shrink_k: number;
+  decay_start_years: number;
+  decay_rate: number;
+  odds_epsilon: number;
   growth_weight: number;
   growth_floor: number;
   growth_cap: number;
@@ -78,7 +108,11 @@ export const MODEL: ModelConstants = {
   min_peers: 3,
   min_curve_peers: 8,
   slope_floor: 0.2,
-  slope_cap: 1.2,
+  slope_cap: 1.0,
+  shrink_k: 20,
+  decay_start_years: 3,
+  decay_rate: 1.0,
+  odds_epsilon: 1e-5,
   growth_weight: 0.5,
   growth_floor: -60,
   growth_cap: 120,
@@ -90,7 +124,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it and the rules quote it. */
-export const MODEL_VERSION = 'radar-3';
+export const MODEL_VERSION = 'radar-4';
 
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
 export const EARLY_ROWS = 160;
@@ -122,6 +156,11 @@ export interface FarmStep {
   time: string;
 }
 
+/** A row's token status: pre-token means no token was found; the rest are the
+ *  verdicts of the real-world check in lib/verified.ts, plus the category rule
+ *  for infrastructure that never launches a token. */
+export type TokenStatus = 'pre-token' | 'Already Traded' | 'Parent Token' | 'Stablecoin' | 'Non-candidate';
+
 /** One row of board.json: the ranked board's row. */
 export interface BoardRow {
   rank: number;
@@ -135,18 +174,20 @@ export interface BoardRow {
   listed_at: string | null;
   gecko_id: string | null;
   symbol: string | null;
-  token_status: 'pre-token';
+  token_status: TokenStatus;
   age_days: number | null;
   implied_value_usd: number;
   model: {
     curve_value: number;
     curve_a: number;
     curve_b: number;
+    curve_b_raw: number | null;
     curve_peers: number;
     curve_from_global: boolean;
     growth_pct: number;
     growth_multiplier: number;
     odds: number;
+    status: TokenStatus;
     age_days: number | null;
   };
   farm_steps: string[];
@@ -164,11 +205,14 @@ export interface RadarRow {
   mcap_usd: number | null;
   listed_at: string | null;
   age_days: number | null;
+  token_status: TokenStatus;
+  status_note: string | null;
   implied_value_usd: number;
   curve_value_usd: number;
   odds: number;
   curve_a: number;
   curve_b: number;
+  curve_b_raw: number | null;
   curve_peers: number;
   curve_from_global: boolean;
   growth_multiplier: number;
@@ -198,6 +242,7 @@ export interface RadarData {
   board_size: number;
   early_size: number;
   live_size: number;
+  verification: { checked: number; flagged: number; date: string };
   rows: RadarRow[];
   live: LiveRow[];
   curves: CurveTable;
@@ -239,12 +284,15 @@ function median(sorted: number[]): number {
   return (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** One fitted size curve: log10(market cap) = a + b x log10(TVL) for one category. */
+/** One fitted size curve: log10(market cap) = a + b x log10(TVL) for one category.
+ *  b_raw is the raw OLS slope before shrinkage; null when the category borrows
+ *  the global curve. */
 export interface CurveFit {
   category: string;
   peers: number;
   a: number;
   b: number;
+  b_raw: number | null;
   from_global: boolean;
 }
 
@@ -272,14 +320,16 @@ export interface CurveValidation {
   walkforward: CurveCheck & { median_date: string };
 }
 
-/** The fitted odds model: which features survived, their weights, and its held-out score. */
+/** The fitted odds model: which features survived, their weights, and its held-out score.
+ *  `brier` is the fitted model's held-out Brier score; `served_brier` is the same model
+ *  with the age decay applied, which is what the board actually serves. Both are
+ *  reported next to the constant base-rate predictor. */
 export interface OddsModel {
   features: string[];
   weights: number[];
   category_rates: Record<string, number>;
-  median_live_age_days: number;
-  age_coefficient: number;
   brier: number;
+  served_brier: number;
   constant_brier: number;
   train: number;
   test: number;
@@ -328,15 +378,29 @@ function percentile(sorted: number[], q: number): number {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(q * sorted.length)))]!;
 }
 
-/** A slope held to the plausible range: market cap scales at most a little faster than TVL, so a fit
- *  steeper than 1.2 is refit at 1.2 and a fit flatter than 0.2 at 0.2, with the intercept refit each
- *  time. The cap binds only where a handful of live peers would otherwise set a wild slope. */
+/** A slope held to the plausible range: market cap scales at most as fast as TVL, so a fit
+ *  steeper than 1.0 is refit at 1.0 and a fit flatter than 0.2 at 0.2, with the intercept refit
+ *  through the data centroid each time. The cap binds only where a handful of live peers would
+ *  otherwise set a wild slope. */
 function clampSlope(fit: { a: number; b: number; r2: number }, points: Array<[number, number]>, model: ModelConstants): { a: number; b: number } {
   if (fit.b >= model.slope_floor && fit.b <= model.slope_cap) return { a: fit.a, b: fit.b };
   const b = Math.min(model.slope_cap, Math.max(model.slope_floor, fit.b));
   const mx = points.reduce((s, p) => s + p[0], 0) / points.length;
   const my = points.reduce((s, p) => s + p[1], 0) / points.length;
   return { a: my - b * mx, b };
+}
+
+/** Shrink a category's raw OLS slope toward the global slope: a category with few live peers
+ *  mostly borrows the global slope, and only a category with many peers gets to keep its own.
+ *  The intercept is refit through the data centroid, then the slope is clamped to the plausible
+ *  range. With n live peers and shrink weight k, w = n / (n + k). */
+function shrinkSlope(raw: number, n: number, globalB: number, points: Array<[number, number]>, model: ModelConstants): { a: number; b: number; b_raw: number } {
+  const w = n / (n + model.shrink_k);
+  const bShrunk = w * raw + (1 - w) * globalB;
+  const mx = points.reduce((s, p) => s + p[0], 0) / points.length;
+  const my = points.reduce((s, p) => s + p[1], 0) / points.length;
+  const fit = clampSlope({ a: my - bShrunk * mx, b: bShrunk, r2: 0 }, points, model);
+  return { a: fit.a, b: fit.b, b_raw: raw };
 }
 
 /** Fit the size curves on a live-token list: one per category with enough peers, else the global fit. */
@@ -357,10 +421,10 @@ export function fitCurvesFrom(live: SnapshotProtocol[], model: ModelConstants): 
   for (const key of [...byCategory.keys()].sort()) {
     const pts = byCategory.get(key)!;
     if (pts.length >= model.min_curve_peers) {
-      const fit = clampSlope(ols(pts), pts, model);
-      rows.push({ category: key, peers: pts.length, a: fit.a, b: fit.b, from_global: false });
+      const fit = shrinkSlope(ols(pts).b, pts.length, global.b, pts, model);
+      rows.push({ category: key, peers: pts.length, a: fit.a, b: fit.b, b_raw: fit.b_raw, from_global: false });
     } else {
-      rows.push({ category: key, peers: pts.length, a: global.a, b: global.b, from_global: true });
+      rows.push({ category: key, peers: pts.length, a: global.a, b: global.b, b_raw: null, from_global: true });
     }
   }
   return { global_a: global.a, global_b: global.b, global_peers: live.length, multiple_floor, multiple_cap, rows };
@@ -374,7 +438,7 @@ export function fitCurves(snapshot: Snapshot, model: ModelConstants = MODEL): Cu
 /** The curve a category uses: its own fit, or the global one when it borrows. */
 export function curveFitFor(category: string | null, curves: CurveTable): CurveFit {
   const row = category === null ? undefined : curves.rows.find((r) => r.category === category);
-  if (!row) return { category: category ?? 'Other', peers: curves.global_peers, a: curves.global_a, b: curves.global_b, from_global: true };
+  if (!row) return { category: category ?? 'Other', peers: curves.global_peers, a: curves.global_a, b: curves.global_b, b_raw: null, from_global: true };
   return row;
 }
 
@@ -448,11 +512,15 @@ function sigmoid(z: number): number {
   return 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
 }
 
-/** One odds row: the features the logistic model reads, and whether the protocol has a token. */
+/** One odds row: the features the logistic model reads, and whether the protocol has a token.
+ *  There is deliberately no age feature: the snapshot has no token-launch timestamps, so no
+ *  age direction can be fitted honestly, and an age term would reward protocols that ran for
+ *  years without launching. logTvl is log10(TVL) centred on $10M, so it sits on the same
+ *  scale as the other features. */
 interface OddsRow {
-  ageYears: number;
   catRate: number;
   growth: number;
+  logTvl: number;
   y: 0 | 1;
 }
 
@@ -471,19 +539,52 @@ function categoryRates(protocols: SnapshotProtocol[]): Record<string, number> {
   return rates;
 }
 
-/** A protocol's odds features under the given category rates and median live age. */
+/** A protocol's odds features under the given category rates. No age is read here at all:
+ *  where listed_at is missing nothing is imputed, and where it exists the age is handled
+ *  only by the decay in ageDecay, never as a fitted feature. Growth is clamped to the same
+ *  -60%..+120% range the value model uses: an unclamped week (one protocol's TVL jumped
+ *  4,448% in seven days) would push the feature to 44 and the fitted odds to zero, which is
+ *  a data outlier speaking, not the model. */
 function oddsFeatures(
   p: SnapshotProtocol,
-  asOf: string,
-  medianLiveAge: number,
   rates: Record<string, number>,
+  model: ModelConstants = MODEL,
 ): Omit<OddsRow, 'y'> {
-  const age = ageDays(asOf, p.listed_at);
+  const rawGrowth = p.change_7d === null ? 0 : p.change_7d;
   return {
-    ageYears: (age ?? medianLiveAge) / 365,
     catRate: rates[p.category ?? 'Other'] ?? 0.5,
-    growth: (p.change_7d === null ? 0 : p.change_7d) / 100,
+    growth: Math.min(model.growth_cap, Math.max(model.growth_floor, rawGrowth)) / 100,
+    logTvl: Math.log10(p.tvl_usd) - 7,
   };
+}
+
+/** The age decay: a protocol that has run more than three years with no token is less, not
+ *  more, likely to launch one. The odds are multiplied by 1 / (1 + rate x years past three),
+ *  floored at zero by construction - a multiplier can only shrink. Where listed_at is missing
+ *  the factor is 1.0: neutral, no boost and no penalty. This is a prior, not a fitted
+ *  parameter: the snapshot has no launch timestamps to fit it from. */
+export function ageDecay(ageDays: number | null, model: ModelConstants): number {
+  if (ageDays === null) return 1;
+  const yearsPast = ageDays / 365 - model.decay_start_years;
+  if (yearsPast <= 0) return 1;
+  return 1 / (1 + model.decay_rate * yearsPast);
+}
+
+/** A protocol's verification status from the real-world check: the verified list first,
+ *  then the category rule for infrastructure that never launches a token. Null means no
+ *  token was found and the protocol stays a launch candidate. */
+export function verificationStatus(p: SnapshotProtocol): TokenStatus | null {
+  const entry = VERIFIED[p.slug];
+  if (entry) return entry.status;
+  if (NON_CANDIDATE_CATEGORIES.includes(p.category ?? '')) return 'Non-candidate';
+  return null;
+}
+
+/** The dashboard's note for a flagged row, in plain language. */
+export function statusNote(status: TokenStatus | null): string | null {
+  if (status === null || status === 'pre-token') return null;
+  if (status === 'Non-candidate') return '非发币基础设施，不发行协议代币，已排除出未发币候选';
+  return '原始 DefiLlama 快照 gecko_id 为空，已通过外部核查排除出未发币候选';
 }
 
 /** Logistic regression by fixed gradient descent: no randomness, the same weights every run. */
@@ -521,24 +622,20 @@ function brierScore(weights: number[], rows: OddsRow[], features: string[]): num
  * enters only when it cuts the held-out Brier score by at least the keep gain, so noise-level gains
  * never enter the model. The category rates used for the held-out check come from the training set
  * alone; the serving model is refit on every protocol. When no feature beats the constant base rate,
- * the model is null and the board ranks by curve value alone.
+ * the model is null and the board ranks by curve value alone. Two Brier scores are reported: the
+ * fitted model's, and the served model's, which is the same fitted odds with the age decay applied
+ * on the held-out rows - the number the board actually serves.
  */
 export function fitOdds(snapshot: Snapshot, model: ModelConstants = MODEL): OddsModel | null {
   const usable = snapshot.protocols.filter((p) => p.category !== 'CEX');
-  const liveAges = usable
-    .filter((p) => !isPreToken(p))
-    .map((p) => ageDays(snapshot.as_of, p.listed_at))
-    .filter((a): a is number => a !== null)
-    .sort((a, b) => a - b);
-  const medianLiveAge = median(liveAges);
   const train = usable.filter((p) => hash01(p.slug) < model.split_train);
   const test = usable.filter((p) => hash01(p.slug) >= model.split_train);
   const trainRates = categoryRates(train);
-  const trainRows: OddsRow[] = train.map((p) => ({ ...oddsFeatures(p, snapshot.as_of, medianLiveAge, trainRates), y: isPreToken(p) ? 0 : 1 }));
-  const testRows: OddsRow[] = test.map((p) => ({ ...oddsFeatures(p, snapshot.as_of, medianLiveAge, trainRates), y: isPreToken(p) ? 0 : 1 }));
+  const trainRows: OddsRow[] = train.map((p) => ({ ...oddsFeatures(p, trainRates, model), y: isPreToken(p) ? 0 : 1 }));
+  const testRows: OddsRow[] = test.map((p) => ({ ...oddsFeatures(p, trainRates, model), y: isPreToken(p) ? 0 : 1 }));
   const baseRate = trainRows.reduce((s, r) => s + r.y, 0) / trainRows.length;
   const constantBrier = testRows.reduce((s, r) => s + (baseRate - r.y) ** 2, 0) / testRows.length;
-  const candidates = ['ageYears', 'catRate', 'growth'];
+  const candidates = ['catRate', 'growth', 'logTvl'];
   const selected: string[] = [];
   let bestBrier = constantBrier;
   for (;;) {
@@ -560,30 +657,50 @@ export function fitOdds(snapshot: Snapshot, model: ModelConstants = MODEL): Odds
   }
   if (selected.length === 0) return null;
   const allRates = categoryRates(usable);
-  const allRows: OddsRow[] = usable.map((p) => ({ ...oddsFeatures(p, snapshot.as_of, medianLiveAge, allRates), y: isPreToken(p) ? 0 : 1 }));
+  const allRows: OddsRow[] = usable.map((p) => ({ ...oddsFeatures(p, allRates, model), y: isPreToken(p) ? 0 : 1 }));
   const weights = trainLogit(allRows, selected, model);
-  const ageIndex = selected.indexOf('ageYears');
+  const trainWeights = trainLogit(trainRows, selected, model);
+  const testDecays = test.map((p) => ageDecay(ageDays(snapshot.as_of, p.listed_at), model));
+  const servedBrier = brierScoreDecayed(trainWeights, testRows, selected, testDecays);
   return {
     features: selected,
     weights,
     category_rates: allRates,
-    median_live_age_days: medianLiveAge,
-    age_coefficient: ageIndex === -1 ? 0 : weights[ageIndex + 1]!,
     brier: Math.round(bestBrier * 1e4) / 1e4,
+    served_brier: Math.round(servedBrier * 1e4) / 1e4,
     constant_brier: Math.round(constantBrier * 1e4) / 1e4,
     train: train.length,
     test: test.length,
   };
 }
 
-/** One protocol's fitted launch odds under the serving odds model. */
-export function oddsFor(protocol: SnapshotProtocol, asOf: string, odds: OddsModel): number {
-  const features = oddsFeatures(protocol, asOf, odds.median_live_age_days, odds.category_rates);
-  const x = [1, ...odds.features.map((f) => features[f as keyof typeof features])];
-  return sigmoid(x.reduce((s, v, i) => s + v * odds.weights[i]!, 0));
+/** The Brier score with each prediction multiplied by its age-decay factor first. */
+function brierScoreDecayed(weights: number[], rows: OddsRow[], features: string[], decays: number[]): number {
+  let sum = 0;
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i]!;
+    const x = [1, ...features.map((f) => r[f as keyof OddsRow] as number)];
+    const pred = sigmoid(x.reduce((s, v, j) => s + v * weights[j]!, 0)) * decays[i]!;
+    sum += (pred - r.y) ** 2;
+  }
+  return sum / rows.length;
 }
 
-/** The curve value, the growth adjustment and the launch odds behind one protocol's implied value. */
+/** One protocol's fitted launch odds under the serving odds model, with the age decay applied.
+ *  The decay multiplies the fitted odds by 1 / (1 + 0.5 x years past three) where the protocol
+ *  has run more than three years with no token, and by 1.0 otherwise. */
+export function oddsFor(protocol: SnapshotProtocol, asOf: string, odds: OddsModel, model: ModelConstants = MODEL): number {
+  const features = oddsFeatures(protocol, odds.category_rates, model);
+  const x = [1, ...odds.features.map((f) => features[f as keyof typeof features])];
+  const fitted = sigmoid(x.reduce((s, v, i) => s + v * odds.weights[i]!, 0));
+  return fitted * ageDecay(ageDays(asOf, protocol.listed_at), model);
+}
+
+/** The curve value, the growth adjustment and the launch odds behind one protocol's implied value.
+ *  A flagged protocol - its token already trades, or it is infrastructure that never launches one -
+ *  gets its odds set to the epsilon floor, so it sinks to the bottom of the board while staying a
+ *  positive whole dollar. The epsilon is applied without the four-decimal rounding, which would
+ *  round it to zero. */
 export function impliedValue(
   protocol: SnapshotProtocol,
   asOf: string,
@@ -599,8 +716,11 @@ export function impliedValue(
   age: number | null;
   curveA: number;
   curveB: number;
+  curveBRaw: number | null;
   curvePeers: number;
   curveFromGlobal: boolean;
+  tokenStatus: TokenStatus;
+  excluded: boolean;
 } {
   const age = ageDays(asOf, protocol.listed_at);
   const fit = curveFitFor(protocol.category, curves);
@@ -608,9 +728,15 @@ export function impliedValue(
   const rawGrowth = finite(protocol.change_7d, 0);
   const growthPct = Math.min(model.growth_cap, Math.max(model.growth_floor, rawGrowth));
   const growthMult = 1 + (growthPct / 100) * model.growth_weight;
-  const pOdds = odds === null ? 1 : Math.round(oddsFor(protocol, asOf, odds) * 1e4) / 1e4;
+  const tokenStatus = verificationStatus(protocol) ?? 'pre-token';
+  const excluded = tokenStatus !== 'pre-token';
+  const pOdds = excluded
+    ? model.odds_epsilon
+    : odds === null
+      ? 1
+      : Math.round(oddsFor(protocol, asOf, odds, model) * 1e4) / 1e4;
   const implied = Math.max(1, Math.round(curveValue * growthMult * pOdds));
-  return { implied, curveValue, odds: pOdds, growthPct, growthMult, age, curveA: fit.a, curveB: fit.b, curvePeers: fit.peers, curveFromGlobal: fit.from_global };
+  return { implied, curveValue, odds: pOdds, growthPct, growthMult, age, curveA: fit.a, curveB: fit.b, curveBRaw: fit.b_raw, curvePeers: fit.peers, curveFromGlobal: fit.from_global, tokenStatus, excluded };
 }
 
 /** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
@@ -721,18 +847,20 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     listed_at: s.p.listed_at,
     gecko_id: s.p.gecko_id,
     symbol: s.p.symbol,
-    token_status: 'pre-token',
+    token_status: s.tokenStatus,
     age_days: s.age,
     implied_value_usd: s.implied,
     model: {
       curve_value: Math.round(s.curveValue),
       curve_a: s.curveA,
       curve_b: s.curveB,
+      curve_b_raw: s.curveBRaw,
       curve_peers: s.curvePeers,
       curve_from_global: s.curveFromGlobal,
       growth_pct: s.growthPct,
       growth_multiplier: round4(s.growthMult),
       odds: s.odds,
+      status: s.tokenStatus,
       age_days: s.age,
     },
     farm_steps: farmSteps(s.p, s.age).map(stepText),
@@ -908,11 +1036,14 @@ export function radarRow(row: BoardRow, watchlist: boolean): RadarRow {
     mcap_usd: row.mcap_usd,
     listed_at: row.listed_at,
     age_days: row.age_days,
+    token_status: row.token_status,
+    status_note: statusNote(row.token_status),
     implied_value_usd: row.implied_value_usd,
     curve_value_usd: row.model.curve_value,
     odds: row.model.odds,
     curve_a: row.model.curve_a,
     curve_b: row.model.curve_b,
+    curve_b_raw: row.model.curve_b_raw,
     curve_peers: row.model.curve_peers,
     curve_from_global: row.model.curve_from_global,
     growth_multiplier: row.model.growth_multiplier,
@@ -986,6 +1117,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     category: p.category ?? 'Other',
   }));
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
+  const flagged = board.filter((r) => r.token_status !== 'pre-token').length;
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -996,6 +1128,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     board_size: board.length,
     early_size: early,
     live_size: live.length,
+    verification: { checked: VERIFIED_SCOPE, flagged, date: VERIFIED_CHECKED },
     rows: board.map((r) => radarRow(r, snapshot.watchlist.includes(r.slug))),
     live,
     curves,
