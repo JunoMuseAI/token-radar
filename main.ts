@@ -33,6 +33,8 @@ Reads the sealed snapshot (default /input, or a directory holding snapshot.json)
 ranks the pre-token protocols, and writes the board, the dashboard data, the
 dashboard, the screenshots and the dossier into the output directory
 (default /output, or MAKEFUN_OUTPUT_DIR).
+--limit <n> writes only the first n rows (a sampling aid; leave it off for the full board).
+--verify reads board.json back after writing and prints what actually landed.
 `;
 
 function printUsage(): void {
@@ -52,6 +54,30 @@ function flagValue(argv: string[], name: string, fallback: string): string {
     if (argv[i]!.startsWith(`--${name}=`)) return argv[i]!.slice(name.length + 3);
   }
   return fallback;
+}
+
+/** Read `--limit <n>` as a cap on the rows written; null means write the whole board. */
+function rowCap(argv: string[]): number | null {
+  const raw = flagValue(argv, 'limit', '');
+  if (raw === '') return null;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    abort(`--limit expects a whole number of zero or more, got ${raw}`, 2);
+  }
+  return parsed;
+}
+
+/** Re-read the board just written and print one line saying what landed on disk. */
+function recapBoardFile(outDir: string, watchlist: string[]): void {
+  const parsed = JSON.parse(readFileSync(join(outDir, 'board.json'), 'utf8')) as {
+    rows: { slug: string; implied_value_usd: number }[];
+  };
+  const rows = parsed.rows;
+  const covered = rows.filter((row) => watchlist.includes(row.slug)).length;
+  const top = rows.length > 0 ? rows[0]!.implied_value_usd : 0;
+  process.stdout.write(
+    `token radar: verified ${rows.length} rows on disk, top value $${top}, ${covered} of ${watchlist.length} watchlist protocols covered\n`,
+  );
 }
 
 /** Copy a directory's plain files into `target`, skipping names that start with a dot. */
@@ -91,9 +117,21 @@ function main(): void {
     abort(`the model wrote a board the gate refuses: ${problem}`, 1);
   }
 
+  const cap = rowCap(argv);
+  const rowsOut = cap === null ? board : board.slice(0, cap);
+  const radarOut =
+    cap === null
+      ? radar
+      : {
+          ...radar,
+          rows: radar.rows.slice(0, cap),
+          board_size: rowsOut.length,
+          early_size: rowsOut.filter((row) => !snapshot.watchlist.includes(row.slug)).length,
+        };
+
   mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
-  writeFileSync(join(outDir, 'data.js'), dataScript(radar));
+  writeFileSync(join(outDir, 'board.json'), `${JSON.stringify({ rows: rowsOut })}\n`);
+  writeFileSync(join(outDir, 'data.js'), dataScript(radarOut));
 
   mirrorDir(join(repoRoot, 'dashboard'), join(outDir, 'dashboard'));
   const shots = mirrorDir(join(repoRoot, 'screenshots'), join(outDir, 'screenshots'));
@@ -120,6 +158,10 @@ function main(): void {
     `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
       `token radar: wrote ${join(outDir, 'board.json')}, ${join(outDir, 'data.js')}, ${join(outDir, 'dashboard')} (3 files), ${join(outDir, 'screenshots')} (${shots.length} images) and ${join(outDir, 'dossier.json')}\n`,
   );
+
+  if (argv.includes('--verify')) {
+    recapBoardFile(outDir, snapshot.watchlist);
+  }
 }
 
 main();
