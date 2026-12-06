@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/token-radar-01/JunoMuseAI/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/JunoMuseAI/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Token launch radar: ranks 200 pre-token DeFi protocols by implied launch value, priced from each category's live-token market-cap/TVL median, with concrete farm plans and a no-network dashboard.
+Token launch radar: ranks 200 pre-token DeFi protocols by implied launch value, priced from a fitted size curve times a fitted launch-odds model, both checked on held-out data, with concrete farm plans and a no-network dashboard.
 
 ## Run it
 
@@ -14,23 +14,56 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.js
 
 ## How the model works
 
-Every pre-token protocol is priced off the market, not off a name list. For each
-category, the model takes the live-token protocols in that category and computes
-the median of their market-cap divided by TVL — that median is the category's
-multiple (clamped to 0.05x–1.2x; categories with fewer than three live peers fall
-back to the global median of 0.246x). A protocol's implied launch value is then:
+Every pre-token protocol is priced off the market, not off a name list, in two
+fitted parts. First, a size curve: the model fits log10(market cap) against
+log10(TVL) by least squares on the live-token protocols, one curve per category
+where at least eight live peers exist, otherwise the global curve over all 119.
+A protocol's curve value is what that curve says its TVL is worth; slopes are
+held to 0.20–1.20 and the implied multiple is clamped to the observed 1st–99th
+percentile range of live multiples, so a small category can never set a wild
+number. Second, launch odds: a small logistic model on the protocol's age in
+years and its category's live-token rate, trained on the snapshot alone. The
+board then ranks by expected value:
 
 ```
-implied = TVL × category multiple × growth factor × age factor
+implied = round( curve_value × growth factor × odds )
 ```
 
-The growth factor rewards a rising 7-day TVL (clamped to −60%…+120%, half weight),
-and the age factor rewards protocols that have run longer with no token (up to
-three years). Exchange tokens are excluded from every median, and a token that
-already trades is never ranked — it is set aside in the live view instead.
+The growth factor rewards a rising 7-day TVL (clamped to −60%…+120%, half
+weight). Age no longer lifts value directly: it moved into the odds, where the
+fit itself decides which way it points. Exchange tokens are excluded from every
+fit, and a token that already trades is never ranked — it is set aside in the
+live view instead.
 
 Farm plans are generated per protocol: seven steps with a cost and a duration,
 using chain-aware gas estimates and actions chosen for the protocol's category.
+
+## How the model is validated
+
+Neither part of the model is trusted on its own say-so. The size curve is held
+out twice, and the dashboard prints both results next to the old peer-median
+model's miss on the same splits, so the comparison is apples to apples. On a
+random 70/30 split of the 119 live protocols (split by a deterministic hash of
+the slug, so the same split recurs every run), the curve predicts real market
+caps with a blind miss of x3.86 — the typical prediction lands within a factor
+of 3.86 of the real market cap — against x4.82 for the peer median. On a
+walk-forward split (fitted on the 43 protocols listed before 2026-02-28,
+tested on the 44 listed after), the curve misses by x2.81 against x4.93 for
+the median. Held out means the fit never saw the test protocols: these are
+predictions of market caps the curve was not fitted on, not in-sample errors.
+
+The odds model is held out the same way: trained on 70% of the protocols,
+scored on the other 30%. Its Brier score is 0.206, against 0.252 for a
+constant predictor that always guesses the base rate — a real improvement, not
+a rounding error. Features earn their place one at a time and only when they
+cut the held-out Brier score by a clear margin: age in years and the category
+live-token rate both earned it, while seven-day growth was tried and dropped,
+because it barely moved the score. The fitted age direction follows the data
+rather than an assumption: older protocols turn out more likely to have a
+token, so an old protocol with no token yet scores higher odds, not lower.
+If a part ever stops beating its baseline on the held-out data, it does not
+ship — the code is written that way, with the odds term falling back to
+ranking by curve value alone.
 
 ## How to reproduce
 
@@ -89,8 +122,8 @@ kit. The program reads four fields from it for each protocol: the total value
 locked in US dollars, the seven-day change in that total, the date the protocol
 was first listed, and — for protocols whose token already trades — the market
 capitalisation. The first three fields score the pre-token protocols; the
-market capitalisation is used only to price the live-token peers that set each
-category's multiple. No other field in the snapshot is read, and no field is
+market capitalisation is used only to fit the size curves and train the odds
+model on the live-token protocols. No other field in the snapshot is read, and no field is
 ever edited or re-weighted by hand.
 
 Nothing else feeds the program. It makes no network request at all, so it

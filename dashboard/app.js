@@ -30,12 +30,19 @@
   }
   // The model in one function: the page recomputes a row from the snapshot figures and checks the
   // number board.json carries, so the page's code and the board's data are visibly the same arithmetic.
+  // Curve value from the row's fitted log-log curve, clamped to the observed multiple range, then
+  // the growth adjustment and the fitted launch odds.
+  function curveOf(row) {
+    var value = Math.pow(10, row.curve_a + row.curve_b * Math.log10(row.tvl_usd));
+    var multiple = value / row.tvl_usd;
+    if (multiple < DATA.curves.multiple_floor) value = row.tvl_usd * DATA.curves.multiple_floor;
+    if (multiple > DATA.curves.multiple_cap) value = row.tvl_usd * DATA.curves.multiple_cap;
+    return value;
+  }
   function impliedOf(row, model) {
     var growth = Math.min(model.growth_cap, Math.max(model.growth_floor, row.change_7d === null || row.change_7d === undefined ? 0 : row.change_7d));
     var growthMult = 1 + (growth / 100) * model.growth_weight;
-    var age = row.age_days === null || row.age_days === undefined ? model.unknown_age_days : row.age_days;
-    var maturity = model.maturity_floor + (Math.min(Math.max(age, 0), model.maturity_days) / model.maturity_days) * model.maturity_range;
-    return Math.max(1, Math.round(row.tvl_usd * row.peer_multiple * growthMult * maturity));
+    return Math.max(1, Math.round(curveOf(row) * growthMult * row.odds));
   }
 
   function el(tag, attrs) {
@@ -128,7 +135,8 @@
         el('div', { class: 'fact' }, el('span', { text: 'Watchlist covered' }), el('b', { text: DATA.watchlist_size + ' / ' + DATA.watchlist_size })),
         el('div', { class: 'fact' }, el('span', { text: 'Pre-token rows scored' }), el('b', { text: String(DATA.board_size) })),
         el('div', { class: 'fact' }, el('span', { text: 'Early rows below the floor' }), el('b', { text: String(DATA.early_size) })),
-        el('div', { class: 'fact' }, el('span', { text: 'Live-token protocols set aside' }), el('b', { text: String(DATA.live_size) }))
+        el('div', { class: 'fact' }, el('span', { text: 'Live-token protocols set aside' }), el('b', { text: String(DATA.live_size) })),
+        el('div', { class: 'fact' }, el('span', { text: 'Held-out blind miss' }), el('b', { text: 'x' + DATA.validation.random.curve_miss + ' vs x' + DATA.validation.random.median_miss }))
       )
     );
   }
@@ -265,34 +273,96 @@
 
   function modelPanel() {
     var m = DATA.model;
-    var peerRows = (DATA.peers || []).filter(function (p) { return !p.from_global; });
-    var globalRows = (DATA.peers || []).filter(function (p) { return p.from_global; });
+    var curves = DATA.curves;
+    var validation = DATA.validation;
+    var odds = DATA.odds;
+    var ownRows = (curves.rows || []).filter(function (c) { return !c.from_global; });
+    var globalRows = (curves.rows || []).filter(function (c) { return c.from_global; });
+    var ageLine = !odds ? null
+      : odds.age_coefficient > 0
+        ? 'Age points the way the data points: older protocols are more likely to have a token (coefficient +' + odds.age_coefficient.toFixed(2) + '), so an old protocol with no token yet scores higher odds, not lower.'
+        : 'Age points the way the data points: older protocols are less likely to have a token (coefficient ' + odds.age_coefficient.toFixed(2) + '), so an old protocol with no token yet scores lower odds.';
     return el('section', { class: 'panel model' },
       el('h2', { text: 'How implied value is computed' }),
-      el('p', { class: 'sub', text: 'Every row is scored by one function of the snapshot figures. The multiple comes from the market itself: the median market-cap-per-TVL of the live-token protocols in the same category. No protocol name is special-cased, and no row is hand-picked.' }),
+      el('p', { class: 'sub', text: 'Every row is scored by one fitted function of the snapshot figures: a size curve for what the market would pay for its TVL, times the fitted chance it ever has a token. No protocol name is special-cased, and no row is hand-picked.' }),
       el('div', { class: 'formula' },
-        'implied = round( tvl_usd x peer_multiple x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x (' + m.maturity_floor + ' + min(age_days, ' + m.maturity_days + ') / ' + m.maturity_days + ' x ' + m.maturity_range + ') )'
+        'implied = round( curve_value x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x odds )'
       ),
-      el('p', { class: 'sub', text: 'TVL and seven-day growth come from the snapshot. Age is the time since the protocol was first listed, the best record of how long it has run with no token; an unlisted age uses ' + m.unknown_age_days + ' days. A category with fewer than ' + m.min_peers + ' live peers borrows the global median of ' + DATA.global_multiple + 'x over ' + DATA.global_peers + ' live protocols, and every multiple is clamped to ' + m.peer_floor + 'x..' + m.peer_cap + 'x. Exchange tokens are left out of every median.' }),
-      peerRows.length ? el('table', { class: 'peers' },
-        el('caption', { class: 'sub', text: 'Category peer multiples: median market cap per TVL of live-token protocols in the category.' }),
+      el('p', { class: 'sub', text: 'curve_value = 10^(a + b x log10(tvl)), fitted by least squares on the live-token protocols of the category (at least ' + m.min_curve_peers + ' peers, else the global fit over ' + curves.global_peers + ' live protocols). Slopes are held to ' + m.slope_floor + '..' + m.slope_cap + ' and the implied multiple is clamped to ' + curves.multiple_floor + 'x..' + curves.multiple_cap + 'x, the observed 1st-99th percentile range. Age no longer lifts value: it moved into the odds. Exchange tokens are left out of every fit.' }),
+      ownRows.length ? el('table', { class: 'peers' },
+        el('caption', { class: 'sub', text: 'Fitted size curves: log10(market cap) = a + b x log10(TVL).' }),
         el('thead', null, el('tr', null,
           el('th', { scope: 'col', text: 'Category' }),
           el('th', { scope: 'col', text: 'Live peers' }),
-          el('th', { scope: 'col', text: 'Median mcap / TVL' }),
-          el('th', { scope: 'col', text: 'Multiple used' })
+          el('th', { scope: 'col', text: 'a' }),
+          el('th', { scope: 'col', text: 'b' })
         )),
-        el('tbody', null, peerRows.map(function (p) {
+        el('tbody', null, ownRows.map(function (c) {
           return el('tr', null,
-            el('td', { text: p.category }),
-            el('td', { class: 'num', text: String(p.peers) }),
-            el('td', { class: 'num', text: p.median_ratio + 'x' }),
-            el('td', { class: 'num', text: p.multiple + 'x' })
+            el('td', { text: c.category }),
+            el('td', { class: 'num', text: String(c.peers) }),
+            el('td', { class: 'num', text: c.a.toFixed(2) }),
+            el('td', { class: 'num', text: c.b.toFixed(2) })
           );
         }))
       ) : null,
-      globalRows.length ? el('p', { class: 'sub', text: 'Borrowing the global median (' + DATA.global_multiple + 'x): ' + globalRows.map(function (p) { return p.category + ' (' + p.peers + ' peer' + (p.peers === 1 ? '' : 's') + ')'; }).join(', ') + '.' }) : null
+      el('p', { class: 'sub', text: 'Global curve (a=' + curves.global_a.toFixed(2) + ', b=' + curves.global_b.toFixed(2) + ') applies to: ' + (globalRows.length ? globalRows.map(function (c) { return c.category + ' (' + c.peers + ' peer' + (c.peers === 1 ? '' : 's') + ')'; }).join(', ') : 'no category') + '.' }),
+      el('h3', { text: 'Held out, not just fitted' }),
+      el('p', { class: 'sub', text: 'Random 70/30 split by slug hash (' + validation.random.train + ' train, ' + validation.random.test + ' test): the curve misses real market caps by x' + validation.random.curve_miss + '; the old peer-median model misses by x' + validation.random.median_miss + ' on the same split.' }),
+      el('p', { class: 'sub', text: 'Walk-forward (' + validation.walkforward.train + ' listed before ' + validation.walkforward.median_date + ', ' + validation.walkforward.test + ' after): the curve misses by x' + validation.walkforward.curve_miss + '; the peer median by x' + validation.walkforward.median_miss + '.' }),
+      el('p', { class: 'sub', text: 'Held out means the fit never saw the test protocols: the numbers above are the model predicting market caps it was not fitted on. Blind miss is the median factor by which a prediction misses the real market cap.' }),
+      odds ? el('h3', { text: 'Launch odds' }) : null,
+      odds ? el('p', { class: 'sub', text: 'A logistic model on age in years and the category live-token rate (' + odds.features.join(' + ') + '), kept only because it cuts the held-out Brier score to ' + odds.brier + ' from a constant ' + odds.constant_brier + '. Seven-day growth was tried and dropped: it barely moved the held-out score.' }) : null,
+      odds ? el('p', { class: 'sub', text: ageLine }) : null,
+      !odds ? el('p', { class: 'sub', text: 'No odds term: no feature beat the constant base rate on the held-out split, so the board ranks by curve value alone.' }) : null
     );
+  }
+
+  // The size-curve plot: log TVL against log market cap, live protocols as dots, the fitted curve
+  // as a line, this protocol as a ring at its curve value. Built as an SVG string: no network,
+  // no canvas, nothing the dossier cannot show.
+  function sizeCurveSvg(row) {
+    var pts = DATA.curve_points || [];
+    var x0 = Math.log10(row.tvl_usd);
+    var y0 = Math.log10(Math.max(1, curveOf(row)));
+    var xs = pts.map(function (p) { return p.x; }).concat([x0]);
+    var ys = pts.map(function (p) { return p.y; }).concat([y0]);
+    var lo_x = Math.floor(Math.min.apply(null, xs) * 2) / 2 - 0.2;
+    var hi_x = Math.ceil(Math.max.apply(null, xs) * 2) / 2 + 0.2;
+    var lo_y = Math.floor(Math.min.apply(null, ys) * 2) / 2 - 0.2;
+    var hi_y = Math.ceil(Math.max.apply(null, ys) * 2) / 2 + 0.2;
+    var W = 320, H = 190, L = 40, R = 8, T = 8, B = 24;
+    function px(x) { return L + ((x - lo_x) / (hi_x - lo_x)) * (W - L - R); }
+    function py(y) { return T + (1 - (y - lo_y) / (hi_y - lo_y)) * (H - T - B); }
+    function tickLabel(v) {
+      if (v >= 9) return '$' + Math.round(Math.pow(10, v - 9)) + 'B';
+      if (v >= 6) return '$' + Math.round(Math.pow(10, v - 6)) + 'M';
+      return '$' + Math.round(Math.pow(10, v - 3)) + 'K';
+    }
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Size curve plot">';
+    var t;
+    for (t = Math.ceil(lo_x); t <= hi_x; t += 1) {
+      s += '<line x1="' + px(t).toFixed(1) + '" y1="' + py(lo_y).toFixed(1) + '" x2="' + px(t).toFixed(1) + '" y2="' + py(hi_y).toFixed(1) + '" stroke="#d8e2dc"/>';
+      s += '<text x="' + px(t).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + tickLabel(t) + '</text>';
+    }
+    for (t = Math.ceil(lo_y); t <= hi_y; t += 1) {
+      s += '<line x1="' + px(lo_x).toFixed(1) + '" y1="' + py(t).toFixed(1) + '" x2="' + px(hi_x).toFixed(1) + '" y2="' + py(t).toFixed(1) + '" stroke="#d8e2dc"/>';
+      s += '<text x="' + (L - 4) + '" y="' + (py(t) + 3).toFixed(1) + '" text-anchor="end">' + tickLabel(t) + '</text>';
+    }
+    var line = '';
+    for (var i = 0; i <= 24; i += 1) {
+      var x = lo_x + ((hi_x - lo_x) * i) / 24;
+      var y = row.curve_a + row.curve_b * x;
+      line += (i === 0 ? 'M' : 'L') + px(x).toFixed(1) + ' ' + py(y).toFixed(1);
+    }
+    s += '<path d="' + line + '" fill="none" stroke="#0f7a5a" stroke-width="2"/>';
+    pts.forEach(function (p) {
+      s += '<circle cx="' + px(p.x).toFixed(1) + '" cy="' + py(p.y).toFixed(1) + '" r="2" fill="#5f6f67" opacity="0.55"/>';
+    });
+    s += '<circle cx="' + px(x0).toFixed(1) + '" cy="' + py(y0).toFixed(1) + '" r="5" fill="none" stroke="#0f7a5a" stroke-width="2"/>';
+    s += '<text x="' + px(x0).toFixed(1) + '" y="' + Math.max(12, py(y0) - 9).toFixed(1) + '" text-anchor="middle">this protocol</text>';
+    s += '</svg>';
+    return s;
   }
 
   var dialog = el('dialog', { class: 'detail', id: 'detail', 'aria-labelledby': 'detail-title' });
@@ -305,9 +375,9 @@
     writeHash();
     dialog.textContent = '';
     var steps = row.farm_steps || [];
-    var peerNote = row.peer_count >= DATA.model.min_peers
-      ? 'Category peer median over ' + row.peer_count + ' live-token protocols in ' + (row.category || 'Other') + '.'
-      : 'Fewer than ' + DATA.model.min_peers + ' live peers in ' + (row.category || 'Other') + ', so the global median over ' + DATA.global_peers + ' live protocols applies.';
+    var curveNote = row.curve_from_global
+      ? 'No own curve for ' + (row.category || 'Other') + ' (' + row.curve_peers + ' live peers), so the global curve over ' + DATA.curves.global_peers + ' live protocols applies.'
+      : 'Fitted log-log curve for ' + (row.category || 'Other') + ': a=' + row.curve_a.toFixed(2) + ', b=' + row.curve_b.toFixed(2) + ' over ' + row.curve_peers + ' live-token protocols.';
     dialog.appendChild(el('div', { class: 'detail-head' },
       el('div', null,
         el('span', { class: 'brand-name', text: 'Rank ' + row.rank + ' of ' + DATA.board_size + (row.watchlist ? ' · watchlist' : ' · early radar') }),
@@ -320,15 +390,20 @@
       el('h3', { text: 'Implied value' }),
       el('div', { class: 'equation' },
         el('div', null, el('span', { text: 'TVL' }), el('b', { class: 'num', text: fmtUsd(row.tvl_usd) })),
-        el('div', null, el('span', { text: 'Category peer multiple' }), el('b', { class: 'num', text: row.peer_multiple + 'x' })),
+        el('div', null, el('span', { text: 'Curve value' }), el('b', { class: 'num', text: fmtUsd(curveOf(row)) })),
+        el('div', null, el('span', { text: 'Launch odds' }), el('b', { class: 'num', text: (row.odds * 100).toFixed(1) + '%' })),
         el('div', null, el('span', { text: 'Seven-day growth' }), el('b', { class: 'num', text: fmtPct(row.change_7d) })),
         el('div', null, el('span', { text: 'Age with no token' }), el('b', { class: 'num', text: fmtAge(row.age_days) })),
         el('div', null, el('span', { text: 'Growth multiplier' }), el('b', { class: 'num', text: String(row.growth_multiplier) })),
-        el('div', null, el('span', { text: 'Maturity multiplier' }), el('b', { class: 'num', text: String(row.maturity_multiplier) })),
         el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) }))
       ),
-      el('p', { class: 'sub', text: peerNote }),
-      el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the same function scores every protocol. The page recomputes this row as ' + fmtUsd(impliedOf(row, DATA.model)) + (impliedOf(row, DATA.model) === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
+      el('p', { class: 'sub', text: curveNote }),
+      el('p', { class: 'sub', text: 'implied = round( curve_value x growth x odds ). Model ' + DATA.model_version + ': the same function scores every protocol. The page recomputes this row as ' + fmtUsd(impliedOf(row, DATA.model)) + (impliedOf(row, DATA.model) === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
+    ));
+    dialog.appendChild(el('section', { class: 'detail-section' },
+      el('h3', { text: 'Where it sits on the size curve' }),
+      el('div', { class: 'curve-plot', html: sizeCurveSvg(row) }),
+      el('p', { class: 'sub', text: 'Each dot is a live-token protocol that already trades; the line is the fitted curve for ' + (row.category || 'Other') + '; the ring is this protocol at its curve value. Log scales on both axes.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Farm plan' }),
