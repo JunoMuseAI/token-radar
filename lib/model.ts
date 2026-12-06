@@ -181,6 +181,7 @@ export interface RadarData {
   peers: PeerRow[];
   global_multiple: number;
   global_peers: number;
+  categories: CategoryOverview[];
 }
 
 /** Why the snapshot is not one this model can score. */
@@ -536,6 +537,57 @@ export function radarRow(row: BoardRow, watchlist: boolean): RadarRow {
 }
 
 /** Everything the dashboard renders, from the snapshot. */
+/** One category's slice of the snapshot: how many protocols it holds, how much TVL,
+ *  and the live-token median market-cap/TVL its priced peers imply. Board-neutral:
+ *  this only summarises the snapshot for the dashboard; the ranking never reads it. */
+export interface CategoryOverview {
+  category: string;
+  protocols: number;
+  pre_token: number;
+  with_token: number;
+  total_tvl_usd: number;
+  live_peers: number;
+  median_multiple: number | null;
+}
+
+/** The per-category summary of a snapshot, richest category first.
+ *  A category's median multiple comes from the peer table: the median market-cap/TVL
+ *  of its live-token protocols, or null when no priced peer exists for it. */
+export function categorySummary(snapshot: Snapshot, peers: PeerTable): CategoryOverview[] {
+  const buckets = new Map<
+    string,
+    { total: number; untokenised: number; tokenised: number; tvl: number }
+  >();
+  for (const entry of snapshot.protocols) {
+    const label = entry.category ?? 'Other';
+    let bucket = buckets.get(label);
+    if (!bucket) {
+      bucket = { total: 0, untokenised: 0, tokenised: 0, tvl: 0 };
+      buckets.set(label, bucket);
+    }
+    bucket.total += 1;
+    bucket.tvl += entry.tvl_usd;
+    if (isPreToken(entry)) bucket.untokenised += 1;
+    else bucket.tokenised += 1;
+  }
+  const priced = new Map(peers.rows.map((row) => [row.category, row]));
+  const summaries: CategoryOverview[] = [];
+  for (const [label, bucket] of buckets) {
+    const peer = priced.get(label);
+    summaries.push({
+      category: label,
+      protocols: bucket.total,
+      pre_token: bucket.untokenised,
+      with_token: bucket.tokenised,
+      total_tvl_usd: Math.round(bucket.tvl),
+      live_peers: peer ? peer.peers : 0,
+      median_multiple: peer ? peer.median_ratio : null,
+    });
+  }
+  summaries.sort((a, b) => b.total_tvl_usd - a.total_tvl_usd);
+  return summaries;
+}
+
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const board = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
@@ -556,6 +608,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     peers: peers.rows,
     global_multiple: peers.global_multiple,
     global_peers: peers.global_peers,
+    categories: categorySummary(snapshot, peers),
   };
   return { board, radar };
 }

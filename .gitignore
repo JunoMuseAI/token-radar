@@ -1,2 +1,4 @@
+# Build outputs from local runs of main.ts
 out*/
+# Dependencies, if any are ever installed
 node_modules/
