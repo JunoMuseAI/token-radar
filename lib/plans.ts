@@ -26,12 +26,30 @@ export interface PlanStep {
 export interface ProtocolPlan {
   verdict: string;
   steps: PlanStep[];
+  meta: FarmMeta;
+}
+
+/**
+ * The compact farm facts the dashboard shows per row: venue, deposit, round-trip
+ * gas, hold and risk level, plus the one-line core path the Top 3 cards show.
+ * Capital is sized by chain gas tier — Ethereum $750 (round-trip gas ~$12, ~1.6%
+ * of the deposit), L2 $150, Solana and other low-fee chains $50-100 — so gas
+ * never eats the farm. Meta matches the steps' own capital and gas exactly.
+ */
+export interface FarmMeta {
+  venue: string;
+  capital: string;
+  gas: string;
+  hold: string;
+  risk: string;
+  core: string;
 }
 
 export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   'steakhouse-financial': {
     verdict:
       'The largest curator on the board ($2.75B TVL) and the cleanest farm: no points program and no token announced, so the play is yield plus a possible future distribution. Deposit into a named Morpho vault, not into Steakhouse itself, which has no app.',
+    meta: { venue: 'Morpho Base', capital: '$150', gas: '$1', hold: '30d', risk: 'Medium', core: 'Morpho Base · ~0–10% fee · No points' },
     steps: [
       {
         text: 'Deposit $150 of USDC into the Steakhouse High Yield USDC vault (~$377M) on Morpho (Base); Prime USDC is the lower-risk alternative, blue-chip collateral only with a 7-day timelock on cap raises.',
@@ -63,10 +81,11 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   veda: {
     verdict:
       'B2B vault infrastructure with no public app — you farm Veda only through a partner vault such as ether.fi Liquid. Its own points seasons ran from June 2024 but no open season was found in November 2026, so treat points as dormant.',
+    meta: { venue: 'ether.fi Liquid', capital: '$750', gas: '$12', hold: '30d', risk: 'Medium-High', core: 'ether.fi Liquid · ~$12 gas · Points dormant' },
     steps: [
       {
-        text: 'Deposit $150 of USDC into ether.fi Liquid USD (LIQUIDUSD) on Ethereum — the largest Veda-powered vault — and hold the share token; there is no direct Veda deposit flow.',
-        cost: '$150 of capital and about $6 of gas',
+        text: 'Deposit $750 of USDC into ether.fi Liquid USD (LIQUIDUSD) on Ethereum — the largest Veda-powered vault — and hold the share token; there is no direct Veda deposit flow.',
+        cost: '$750 of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -86,7 +105,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
       },
       {
         text: 'Risk: two wallets hold ~47% of liquidETH and ~31% of Liquid ETH NAV sits in dollar vaults; leveraged weETH/WETH loops on Aave add liquidation risk if ETH depegs.',
-        cost: 'the $150 stays at risk until redeemed',
+        cost: 'the $750 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -94,6 +113,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   gauntlet: {
     verdict:
       'The second-largest curator ($1.58B TVL) with the clearest risk ladder: Prime vaults take blue-chip collateral only, Frontier takes newer markets. Farm Prime for safety, Frontier only if you accept the extra risk; no Gauntlet token or points program exists.',
+    meta: { venue: 'Morpho Base', capital: '$150', gas: '$1', hold: '30d', risk: 'Medium', core: 'Morpho Base · ~0% fee · No points' },
     steps: [
       {
         text: 'Deposit $150 of USDC into Gauntlet USDC Prime V1 (~$391M) on Morpho (Base); it lends mostly against cbBTC under a ~$750M cap, and Morpho-listed Gauntlet vaults showed ~0% performance fees in Oct 2026.',
@@ -125,6 +145,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   opentrade: {
     verdict:
       'RWA vaults (XTBT/XMMF) backed by T-bills and money-market funds — but direct minting is KYC-gated to accredited and professional investors. The only permissionless retail route is Sierra’s SIERRA/SPLUS tokens.',
+    meta: { venue: 'Sierra · Avalanche', capital: '$100', gas: '$1', hold: '30d', risk: 'Medium-High', core: 'Sierra · Avalanche · No lockup' },
     steps: [
       {
         text: 'Buy $100 of SIERRA on Avalanche by swapping USDC on the Sierra web app or LFJ — the permissionless route into OpenTrade’s Prime vaults; no lockup, no minimum, no staking needed to earn yield.',
@@ -156,6 +177,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   curvance: {
     verdict:
       'The only Top-20 protocol with a live native points program — Bytes accrue on every deposit, loan and settlement — but no conversion to CVE has ever been published, and CVE has no token contract or TGE date.',
+    meta: { venue: 'Curvance Monad', capital: '$100', gas: '$1', hold: '45d', risk: 'Medium-High', core: 'hyUSDC Monad · Bytes live · No CVE' },
     steps: [
       {
         text: 'Deposit $100 of USDC into the hyUSDC Earn Vault on Monad and hold the hyUSDC shares; the vault auto-routes across three markets (wsrUSD, aguaUSDCgc, PT reUSD).',
@@ -187,10 +209,11 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   upshift: {
     verdict:
       'Live points with the clearest multipliers in the Top 20 — 12x on Core USDC, 10x on Gamma USDC, 5x on most vaults — but what points convert to has never been stated, and US residents are barred by the terms of use.',
+    meta: { venue: 'Upshift Ethereum', capital: '$750', gas: '$12', hold: '30d', risk: 'High', core: 'Core USDC · 12x points · No token' },
     steps: [
       {
-        text: 'Deposit $100 of USDC into Upshift Core USDC on Ethereum (12x points multiplier, ~7% APY) and hold the coreUSDC receipt token; the largest vault is Sentora USD at ~$100M.',
-        cost: '$100 of capital and about $6 of gas',
+        text: 'Deposit $750 of USDC into Upshift Core USDC on Ethereum (12x points multiplier, ~7% APY) and hold the coreUSDC receipt token; the largest vault is Sentora USD at ~$100M.',
+        cost: '$750 of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -210,7 +233,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
       },
       {
         text: 'Risk: contract upgrades have no timelock, the owner multisig can sweep a vault’s balance, and NAV is operator-reported rather than computed on-chain — protection rests on the operator, not on-chain constraints.',
-        cost: 'the $100 stays at risk until redeemed',
+        cost: 'the $750 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -218,6 +241,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   r25: {
     verdict:
       'RWA credit pools with fixed terms — the Axil Prime 3M vault locks for 3 months and VRPC-Quarterly for 92 days — so the only liquid route is rcUSD/rcUSDp on Sui. There is no R25 points program.',
+    meta: { venue: 'R25 Sui', capital: '$100', gas: '$1', hold: '45d', risk: 'Medium-High', core: 'rcUSD Sui · 8.3% APY · No points' },
     steps: [
       {
         text: 'Mint $100 of rcUSD at $1 in the R25 app (payable in USDC), then stake it for yield-bearing rcUSDp on Sui; rcUSD is backed by tokenized money-market funds and stablecoins.',
@@ -249,10 +273,11 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   'nonce-capital': {
     verdict:
       'A behind-the-scenes curator with no app of its own — you farm Nonce only through ether.fi Liquid vaults or Midas tokens. TVL is falling fast (~$514M to ~$419M in three weeks), so watch exit liquidity.',
+    meta: { venue: 'ether.fi Liquid', capital: '$750', gas: '$12', hold: '60d', risk: 'Medium-High', core: 'ether.fi Liquid · Points · TVL falling' },
     steps: [
       {
-        text: 'Deposit $100 of USDC into ether.fi Liquid USD (liquidUSD) on Ethereum, the main vault Nonce curates, and hold the share token; yield auto-compounds into the share price.',
-        cost: '$100 of capital and about $6 of gas',
+        text: 'Deposit $750 of USDC into ether.fi Liquid USD (liquidUSD) on Ethereum, the main vault Nonce curates, and hold the share token; yield auto-compounds into the share price.',
+        cost: '$750 of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -272,7 +297,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
       },
       {
         text: 'Risk: on 11 Sep 2026 a flaw in Veda’s AtomicQueue let an attacker pull ~$43,260 of liquidETH from 11 users who had approved the queue, with no depositor repayment found on record; Nonce’s TVL fell ~30% in 30 days to early Dec.',
-        cost: 'the $100 stays at risk until redeemed',
+        cost: 'the $750 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -280,6 +305,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   b14g: {
     verdict:
       'A live points program on a dual-staking layer — but the 31 Oct 2026 incident (~97M CORE, ~$1.47M withdrawn without authorisation) and a TVL collapse from ~$174M to ~$96M make this the highest-incident-risk farm in the Top 20.',
+    meta: { venue: 'b14g Core', capital: '$100', gas: '$4', hold: '30d', risk: 'High', core: 'BTC staking · Points live · Incident risk' },
     steps: [
       {
         text: 'Stake BTC self-custodially through b14g’s Merge Marketplace (app.b14g.xyz/marketplace) and match with a CORE staker to unlock higher dual-staking reward tiers; BTC staking itself is unaffected by the reward split.',
@@ -311,6 +337,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   valos: {
     verdict:
       'Not farmable by retail: the only vault is permissioned — KYC plus a 100,000 AUSD minimum, open to non-US professional and US accredited investors only. A $100 farm is impossible; the plan below is the honest route and its blockers.',
+    meta: { venue: 'Valos Monad', capital: '$100K min', gas: '$1', hold: '30d', risk: 'High', core: 'Permissioned · $100K min · Not retail' },
     steps: [
       {
         text: 'Check eligibility first: the RWA Backed Lending by Valos vault on Monad (YieldApp) requires KYC and a 100,000 AUSD minimum; a third-party listing states plainly it is “not accepting deposits from outsiders”.',
@@ -345,10 +372,11 @@ Object.assign(TOP20_PLANS, {
   ember: {
     verdict:
       'A vault-tokenization platform whose permissionless flagship is eEARN; the higher-yield vaults carry gated exits — eACRED redeems quarterly, PPLUS takes T+4/T+7 with up to 5x leverage and is non-US only. No points program, no token.',
+    meta: { venue: 'Ember Ethereum', capital: '$750', gas: '$12', hold: '30d', risk: 'Medium-High', core: 'eEARN · ~9.25% APY · No points' },
     steps: [
       {
-        text: 'Deposit $50 of USDC into eEARN (Ember Earn) on Ethereum or Sui — the multi-strategy stablecoin flagship, ~9.25% average APY over 60 days per Ember’s own posts — and hold the receipt token.',
-        cost: '$50 of capital and about $6 of gas',
+        text: 'Deposit $750 of USDC into eEARN (Ember Earn) on Ethereum or Sui — the multi-strategy stablecoin flagship, ~9.25% average APY over 60 days per Ember’s own posts — and hold the receipt token.',
+        cost: '$750 of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -368,7 +396,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: strategies include leveraged credit (up to 5x in PPLUS) and off-chain fund exposure; the share-token price depends on curator NAV, not a 1:1 peg, and no Ember points program or token exists — the only campaign found was a past Galxe marketing campaign.',
-        cost: 'the $50 stays at risk until redeemed',
+        cost: 'the $750 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -376,10 +404,11 @@ Object.assign(TOP20_PLANS, {
   rockawayx: {
     verdict:
       'An institutional curator (~$2B AUM firm) with a clean fee story: USDC Prime charges 0% performance fee, USDC Yield 5% for RWA-credit exposure. No points program, no token; withdrawals are anytime but subject to market liquidity.',
+    meta: { venue: 'Morpho Ethereum', capital: '$750', gas: '$12', hold: '45d', risk: 'Medium', core: 'Morpho Ethereum · 0% fee · No points' },
     steps: [
       {
-        text: 'Deposit $100 of USDC into RockawayX USDC Prime (rxUSDCp) on Morpho (Ethereum) — conservative, collateral concentrated in BTC/ETH markets (cbBTC, WBTC, wstETH), 0% performance fee — and hold the receipt token.',
-        cost: '$100 of capital and about $6 of gas',
+        text: 'Deposit $750 of USDC into RockawayX USDC Prime (rxUSDCp) on Morpho (Ethereum) — conservative, collateral concentrated in BTC/ETH markets (cbBTC, WBTC, wstETH), 0% performance fee — and hold the receipt token.',
+        cost: '$750 of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -399,7 +428,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: USDC Yield’s RWA and institutional-credit exposure means yield depends on borrower repayment and curator underwriting, not a guaranteed rate; parameter changes sit behind 3-day (Yield, wETH) or 7-day (Prime) timelocks with a guardian multisig veto.',
-        cost: 'the $100 stays at risk until redeemed',
+        cost: 'the $750 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -407,6 +436,7 @@ Object.assign(TOP20_PLANS, {
   'project-x': {
     verdict:
       'The least transparent farm in the Top 20: a community-run DEX with no published docs, team, audits or fee schedule, and a points program whose status is conflicted between sources. Farm only for LP fees and treat any points as unconfirmed.',
+    meta: { venue: 'Project X HyperEVM', capital: '$50', gas: '$1', hold: '30d', risk: 'High', core: 'kHYPE LP · Fees only · Points unverified' },
     steps: [
       {
         text: 'Provide $50 of liquidity to the kHYPE pool on Project X (HyperEVM) — the lead pool for LP points — picking a concentrated range and a fee tier from 0.01% to 2%; gas is paid in HYPE.',
@@ -438,10 +468,11 @@ Object.assign(TOP20_PLANS, {
   lagoon: {
     verdict:
       'Vault infrastructure, not a strategy — you farm a curator’s vault on Lagoon, not Lagoon itself; exits are asynchronous (ERC-7540) and settle only at the next NAV strike. No Lagoon points program; “LAGOON”/“LGN” tickers in search results do not match this protocol.',
+    meta: { venue: 'Lagoon Ethereum', capital: '$750', gas: '$12', hold: '30d', risk: 'Medium-High', core: 'Lagoon vaults · Async exit · No points' },
     steps: [
       {
-        text: 'Pick a named curator vault on lagoon.finance — e.g. Syntropia USDC (Ethereum, share token synUSD+, ~$11.8M TVL, diversified DeFi strategies) — and deposit $100 of USDC for its share tokens.',
-        cost: '$100 of capital and about $6 of gas',
+        text: 'Pick a named curator vault on lagoon.finance — e.g. Syntropia USDC (Ethereum, share token synUSD+, ~$11.8M TVL, diversified DeFi strategies) — and deposit $750 of USDC for its share tokens.',
+        cost: '$750 of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -461,7 +492,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: curator risk is the whole risk — Lagoon provides infrastructure only; some vaults can be abandoned (the Noon tacUSN vault is flagged down >95% from peak and missing from the protocol’s own site), and some parameters are immutable once deployed.',
-        cost: 'the $100 stays at risk until redeemed',
+        cost: 'the $750 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -469,10 +500,11 @@ Object.assign(TOP20_PLANS, {
   'tori-finance': {
     verdict:
       'The only Top-20 protocol in its group with a live points program — “Cores”, Season 1 from 23 June 2026 — but the docs state explicitly that Cores are “not a promise of any token or payment”. Farm the yield; treat Cores as a bonus.',
+    meta: { venue: 'Tori Ethereum', capital: '$750', gas: '$12', hold: '60d', risk: 'Medium-High', core: 'trUSD/strUSD · Cores live · 7-day exit' },
     steps: [
       {
-        text: 'Swap $50 of USDC for trUSD in the Tori app (no verification needed for swaps, no minimum), then stake trUSD for strUSD — an ERC-4626 receipt token whose exchange rate rises as the delta-neutral book earns.',
-        cost: '$50 of capital and about $6 of gas',
+        text: 'Swap $750 of USDC for trUSD in the Tori app (no verification needed for swaps, no minimum), then stake trUSD for strUSD — an ERC-4626 receipt token whose exchange rate rises as the delta-neutral book earns.',
+        cost: '$750 of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -492,7 +524,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: backing is off-chain trading positions with external custodians — trading losses, custodian or counterparty failure, or trUSD below $1 all hit holders directly, and neither token is insured; the advertised 12% APY was a launch figure, lifetime net is ~5.1%.',
-        cost: 'the $50 stays at risk until redeemed',
+        cost: 'the $750 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -500,6 +532,7 @@ Object.assign(TOP20_PLANS, {
   hyperithm: {
     verdict:
       'A regulated Tokyo/Seoul asset manager curating Morpho and Kamino vaults — the most TradFi-credible curator in the set — but check withdrawable liquidity first: the cbBTC Apex vault had only ~$1.1K of $2.24M withdrawable at the Dec 2026 check.',
+    meta: { venue: 'Morpho Monad', capital: '$100', gas: '$1', hold: '30d', risk: 'Medium-High', core: 'Morpho Monad · 8.57% APY · Check liquidity' },
     steps: [
       {
         text: 'Deposit $100 of cbBTC into the Hyperithm cbBTC Apex vault on Morpho (Monad) — created 24 Feb 2026, ~100% allocated to one market (aHyperBTC/cbBTC, 77% LLTV), net APY 8.57% after a 10% performance fee as of 3 Dec 2026.',
@@ -531,10 +564,11 @@ Object.assign(TOP20_PLANS, {
   axis: {
     verdict:
       'The Origin Vault is closed (filled $67.25M from 1,857 wallets, closed 5 Aug 2026) — the only current route is holding or trading USDx, sUSDx or ogUSDx, or using them in Curve/Pendle. And do not buy the AXIS token on Base: it belongs to a different project, Axis Robotics.',
+    meta: { venue: 'Axis Ethereum', capital: '$750', gas: '$12', hold: '60d', risk: 'Medium-High', core: 'sUSDx · Season 2 live · Not $1-pegged' },
     steps: [
       {
-        text: 'Buy $50 of sUSDx (the yield-bearing staked form of Axis’s synthetic dollar USDx) on a DEX or hold USDx and stake it — the Origin Vault no longer accepts deposits, so secondary markets are the only entry.',
-        cost: '$50 of capital and about $6 of gas',
+        text: 'Buy $750 of sUSDx (the yield-bearing staked form of Axis’s synthetic dollar USDx) on a DEX or hold USDx and stake it — the Origin Vault no longer accepts deposits, so secondary markets are the only entry.',
+        cost: '$750 of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -554,7 +588,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: market-neutral arbitrage depends on execution quality and venue solvency; yield can compress or go negative in bad funding conditions, sUSDx rewards are discretionary, and collateral sits largely with centralised venues alongside hedges.',
-        cost: 'the $50 stays at risk until sold',
+        cost: 'the $750 stays at risk until sold',
         time: 'ongoing',
       },
     ],
@@ -562,6 +596,7 @@ Object.assign(TOP20_PLANS, {
   'k3-capital': {
     verdict:
       'Two realised curator-judgement losses in two years — ~$2M on deUSD/Stream Finance (Nov 2024) and ~$3.43M when the sBOLD vault was drained in a flash-loan pricing-bug exploit (18 Nov 2026). Farm the plain lending vaults, never sBOLD, until a post-mortem is verified.',
+    meta: { venue: 'Morpho HyperEVM', capital: '$100', gas: '$1', hold: '30d', risk: 'High', core: 'Morpho HyperEVM · 5% fee · Avoid sBOLD' },
     steps: [
       {
         text: 'Deposit $100 of USDC into the K3 USDC Vault V2 on Morpho (HyperEVM, ~$1.2M at the Nov 2026 snapshot, 5% performance fee) and hold the share token; the vault lends to curator-selected markets.',
@@ -593,10 +628,11 @@ Object.assign(TOP20_PLANS, {
   symbiotic: {
     verdict:
       'The longest-running points program in the set — since June 2024, Season 2 from January 2025 — and still no token after two and a half years, which has drawn public skepticism. Points are an off-chain scoreboard with no conversion commitment; the farm is restaking yield plus points.',
+    meta: { venue: 'Symbiotic Ethereum', capital: '$750', gas: '$12', hold: '30d', risk: 'Medium-High', core: 'Symbiotic vaults · Points S2 · No token' },
     steps: [
       {
-        text: 'Deposit $100 of an ERC-20 collateral (e.g. weETH via ether.fi, or a Mellow LRT vault) into a Symbiotic vault on Ethereum and delegate it to an operator securing a network; any ERC-20 can be collateral, unlike ETH-centric EigenLayer.',
-        cost: '$100 of capital and about $6 of gas',
+        text: 'Deposit $750 of an ERC-20 collateral (e.g. weETH via ether.fi, or a Mellow LRT vault) into a Symbiotic vault on Ethereum and delegate it to an operator securing a network; any ERC-20 can be collateral, unlike ETH-centric EigenLayer.',
+        cost: '$750 of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -606,7 +642,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Hold at least 30 days and keep the delegation active — points accrue per hour on delegated stake, and vault curators can take an admin fee of up to 5% before the rest goes to stakers pro-rata.',
-        cost: 'the $100 stays delegated',
+        cost: 'the $750 stays delegated',
         time: '30 days minimum',
       },
       {
@@ -616,7 +652,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: networks can slash delegated collateral for operator misbehaviour; a 2-of-3 Safe owns the vault, delegator and slasher factories with no timelock; and the similarly named SIS token belongs to Symbiosis Finance, an unrelated project — any “Symbiotic token” sale or claim page is a scam.',
-        cost: 'the $100 stays at risk until claimed',
+        cost: 'the $750 stays at risk until claimed',
         time: 'ongoing',
       },
     ],
@@ -624,6 +660,7 @@ Object.assign(TOP20_PLANS, {
   clearstar: {
     verdict:
       'A realised 29.9% share-price write-down in its largest vault (Clearstar Yield USDC, 25 June 2026, after Resolv USR exposure) with no public explanation found — check collateral before depositing. No audits listed, no points program, no token.',
+    meta: { venue: 'Morpho Base', capital: '$100', gas: '$1', hold: '30d', risk: 'High', core: 'Morpho Base · 0% fee · 29.9% write-down' },
     steps: [
       {
         text: 'Deposit $100 of USDC into Clearstar Base RWA on Morpho (Base) — created 22 Jan 2026, 0% performance fee, net APY 4.89% as of 3 Dec 2026 — and hold the share token.',

@@ -192,6 +192,28 @@ export interface BoardRow {
   verdict: string | null;
 }
 
+/** The dashboard's compact farm facts for one row: the Top 20 carry their researched meta from
+ * lib/plans.ts; every other row gets a generated meta from its chain, capital tier and hold. */
+export interface FarmMetaRow {
+  venue: string;
+  capital: string;
+  gas: string;
+  hold: string;
+  risk: string;
+  core: string;
+}
+
+/** One live-token peer the size curves are fitted on: it already trades, so its market cap is a fact. */
+export interface PeerRow {
+  slug: string;
+  name: string;
+  category: string | null;
+  chains: string[];
+  tvl_usd: number;
+  mcap_usd: number;
+  change_7d: number | null;
+}
+
 /** The dashboard's compact view of one row, with the farm plan as board.json carries it. */
 export interface RadarRow {
   rank: number;
@@ -217,6 +239,7 @@ export interface RadarRow {
   growth_multiplier: number;
   farm_steps: string[];
   verdict: string | null;
+  farm_meta: FarmMetaRow;
   watchlist: boolean;
 }
 
@@ -247,6 +270,7 @@ export interface RadarData {
   verification: { checked: number; flagged: number; date: string };
   rows: RadarRow[];
   live: LiveRow[];
+  peers: PeerRow[];
   curves: CurveTable;
   validation: CurveValidation;
   odds: OddsModel | null;
@@ -885,12 +909,26 @@ function chainOf(p: SnapshotProtocol): string {
   return p.chains.length > 0 ? p.chains[0]! : 'its main chain';
 }
 
-/** How much capital one farm position needs, from the protocol's own TVL. */
+/** How much capital one farm position needs, sized by the chain's gas tier so
+ * round-trip gas stays a small share of the deposit: Ethereum $750 (gas ~$12,
+ * ~1.6%), L2s and other chains $150, Solana and Sui $50, Bitcoin $100. */
+function capitalForChain(chain: string): number {
+  if (chain === 'Ethereum') return 750;
+  if (chain === 'Solana' || chain === 'Sui') return 50;
+  if (chain === 'Bitcoin') return 100;
+  return 150;
+}
+
 function capitalFor(p: SnapshotProtocol): number {
-  if (p.tvl_usd >= 5_000_000_000) return 250;
-  if (p.tvl_usd >= 1_000_000_000) return 150;
-  if (p.tvl_usd >= 100_000_000) return 100;
-  return 50;
+  return capitalForChain(chainOf(p));
+}
+
+/** What a round trip costs on a chain: the deposit gas plus the exit gas. */
+function gasRoundTrip(chain: string): string {
+  if (chain === 'Ethereum') return '$12';
+  if (chain === 'Solana' || chain === 'Sui') return '$0.10';
+  if (chain === 'Bitcoin') return '$4';
+  return '$1';
 }
 
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
@@ -983,10 +1021,14 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
   const gas = gasFor(chain);
+  const firstCost =
+    chain === 'Ethereum'
+      ? `$${capital} of capital and about $6 of gas; sized so round-trip gas (~$12) is ~1.6% of the deposit`
+      : `$${capital} of capital and about ${gas.first}`;
   return [
     {
       text: actionFor(p, capital, chain),
-      cost: `$${capital} of capital and about ${gas.first}`,
+      cost: firstCost,
       time: '15 minutes to set up',
     },
     {
@@ -1132,6 +1174,22 @@ export function liveRows(board: BoardRow[]): LiveRow[] {
     });
 }
 
+/** A row's farm meta: the researched meta for a Top-20 row, a generated one otherwise. */
+function farmMetaForRow(row: BoardRow): FarmMetaRow {
+  const plan = TOP20_PLANS[row.slug];
+  if (plan) return plan.meta;
+  const chain = row.chains.length > 0 ? row.chains[0]! : 'its main chain';
+  const capital = capitalForChain(chain);
+  return {
+    venue: chain,
+    capital: '$' + capital,
+    gas: gasRoundTrip(chain),
+    hold: holdDaysFor(row.age_days) + 'd',
+    risk: 'Medium',
+    core: '',
+  };
+}
+
 /** A board row's compact form for data.js, with the farm plan as board.json carries it. */
 export function radarRow(row: BoardRow, watchlist: boolean): RadarRow {
   return {
@@ -1158,6 +1216,7 @@ export function radarRow(row: BoardRow, watchlist: boolean): RadarRow {
     growth_multiplier: row.model.growth_multiplier,
     farm_steps: row.farm_steps,
     verdict: row.verdict,
+    farm_meta: farmMetaForRow(row),
     watchlist,
   };
 }
@@ -1217,6 +1276,17 @@ export function categorySummary(snapshot: Snapshot, peers: PeerTable): CategoryO
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const board = buildBoard(snapshot, model);
   const live = liveRows(board);
+  const peerRows = liveProtocols(snapshot)
+    .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0))
+    .map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      category: p.category,
+      chains: p.chains,
+      tvl_usd: p.tvl_usd,
+      mcap_usd: p.mcap_usd!,
+      change_7d: p.change_7d,
+    }));
   const peers = buildPeerTable(snapshot, model);
   const curves = fitCurves(snapshot, model);
   const validation = validateCurves(snapshot, model);
@@ -1241,6 +1311,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     verification: { checked: VERIFIED_SCOPE, flagged, date: VERIFIED_CHECKED },
     rows: board.map((r) => radarRow(r, snapshot.watchlist.includes(r.slug))),
     live,
+    peers: peerRows,
     curves,
     validation,
     odds,
