@@ -609,8 +609,8 @@ export function verificationStatus(p: SnapshotProtocol): TokenStatus | null {
 /** The dashboard's note for a flagged row, in plain language. */
 export function statusNote(status: TokenStatus | null): string | null {
   if (status === null || status === 'pre-token') return null;
-  if (status === 'Non-candidate') return '非发币基础设施，不发行协议代币，已排除出未发币候选';
-  return '原始 DefiLlama 快照 gecko_id 为空，已通过外部核查排除出未发币候选';
+  if (status === 'Non-candidate') return 'Infrastructure that never issues a protocol token — excluded from the pre-token candidates';
+  return 'No gecko_id in the original DefiLlama snapshot; excluded from the pre-token candidates after external verification';
 }
 
 /** Logistic regression by fixed gradient descent: no randomness, the same weights every run. */
@@ -915,7 +915,7 @@ function chainOf(p: SnapshotProtocol): string {
 function capitalForChain(chain: string): number {
   if (chain === 'Ethereum') return 750;
   if (chain === 'Solana' || chain === 'Sui') return 50;
-  if (chain === 'Bitcoin') return 100;
+  if (chain === 'Bitcoin') return 250;
   return 150;
 }
 

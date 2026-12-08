@@ -145,11 +145,11 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   opentrade: {
     verdict:
       'RWA vaults (XTBT/XMMF) backed by T-bills and money-market funds — but direct minting is KYC-gated to accredited and professional investors. The only permissionless retail route is Sierra’s SIERRA/SPLUS tokens.',
-    meta: { venue: 'Sierra · Avalanche', capital: '$100', gas: '$1', hold: '30d', risk: 'Medium-High', core: 'Sierra · Avalanche · No lockup' },
+    meta: { venue: 'Sierra · Avalanche', capital: '$150', gas: '$1', hold: '30d', risk: 'Medium-High', core: 'Sierra · Avalanche · No lockup' },
     steps: [
       {
-        text: 'Buy $100 of SIERRA on Avalanche by swapping USDC on the Sierra web app or LFJ — the permissionless route into OpenTrade’s Prime vaults; no lockup, no minimum, no staking needed to earn yield.',
-        cost: '$100 of capital and about $0.50 of gas',
+        text: 'Buy $150 of SIERRA on Avalanche by swapping USDC on the Sierra web app or LFJ — the permissionless route into OpenTrade’s Prime vaults; no lockup, no minimum, no staking needed to earn yield.',
+        cost: '$150 of capital and about $0.50 of gas',
         time: '15 minutes to set up',
       },
       {
@@ -164,7 +164,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
       },
       {
         text: 'Risk: reserves are custodial and off-chain, the vaults are upgradeable beacon proxies whose admins can pause, set rates or blacklist addresses, and redemption for direct holders takes T+2 to T+5 business days.',
-        cost: 'the $100 stays at risk until sold',
+        cost: 'the $150 stays at risk until sold',
         time: 'ongoing',
       },
       {
@@ -177,11 +177,11 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   curvance: {
     verdict:
       'The only Top-20 protocol with a live native points program — Bytes accrue on every deposit, loan and settlement — but no conversion to CVE has ever been published, and CVE has no token contract or TGE date.',
-    meta: { venue: 'Curvance Monad', capital: '$100', gas: '$1', hold: '45d', risk: 'Medium-High', core: 'hyUSDC Monad · Bytes live · No CVE' },
+    meta: { venue: 'Curvance Monad', capital: '$150', gas: '$1', hold: '45d', risk: 'Medium-High', core: 'hyUSDC Monad · Bytes live · No CVE' },
     steps: [
       {
-        text: 'Deposit $100 of USDC into the hyUSDC Earn Vault on Monad and hold the hyUSDC shares; the vault auto-routes across three markets (wsrUSD, aguaUSDCgc, PT reUSD).',
-        cost: '$100 of capital and about $0.50 of gas',
+        text: 'Deposit $150 of USDC into the hyUSDC Earn Vault on Monad and hold the hyUSDC shares; the vault auto-routes across three markets (wsrUSD, aguaUSDCgc, PT reUSD).',
+        cost: '$150 of capital and about $0.50 of gas',
         time: '15 minutes to set up',
       },
       {
@@ -191,7 +191,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
       },
       {
         text: 'Hold at least 45 days: Bytes have no published earn rate and no announced conversion to CVE, so the farm’s certain return is lending yield, not points.',
-        cost: 'the $100 stays in the vault',
+        cost: 'the $150 stays in the vault',
         time: '45 days minimum',
       },
       {
@@ -201,7 +201,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
       },
       {
         text: 'Risk: looping (borrow and redeposit) can lever returns up to 12.5x but liquidation and expiring incentives can wipe them out; everything sits on Monad, so protocol, oracle and bridge risk are concentrated on one chain.',
-        cost: 'the $100 stays at risk until redeemed',
+        cost: 'the $150 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -241,11 +241,11 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   r25: {
     verdict:
       'RWA credit pools with fixed terms — the Axil Prime 3M vault locks for 3 months and VRPC-Quarterly for 92 days — so the only liquid route is rcUSD/rcUSDp on Sui. There is no R25 points program.',
-    meta: { venue: 'R25 Sui', capital: '$100', gas: '$1', hold: '45d', risk: 'Medium-High', core: 'rcUSD Sui · 8.3% APY · No points' },
+    meta: { venue: 'R25 Sui', capital: '$50', gas: '$0.10', hold: '45d', risk: 'Medium-High', core: 'rcUSD Sui · 8.3% APY · No points' },
     steps: [
       {
-        text: 'Mint $100 of rcUSD at $1 in the R25 app (payable in USDC), then stake it for yield-bearing rcUSDp on Sui; rcUSD is backed by tokenized money-market funds and stablecoins.',
-        cost: '$100 of capital and about $0.50 of gas',
+        text: 'Mint $50 of rcUSD at $1 in the R25 app (payable in USDC), then stake it for yield-bearing rcUSDp on Sui; rcUSD is backed by tokenized money-market funds and stablecoins.',
+        cost: '$50 of capital and about $0.05 of gas',
         time: '15 minutes to set up',
       },
       {
@@ -260,12 +260,12 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
       },
       {
         text: 'Exit rcUSD through the issuer (RiftWriter) for a face-value USDC payment after KYC; redemption capacity, fees and payout deadline are undisclosed, so treat the exit as slow.',
-        cost: 'about $0.50 of gas plus any issuer fee',
+        cost: 'about $0.05 of gas plus any issuer fee',
         time: '10 minutes to request, days to settle',
       },
       {
         text: 'Risk: reserve composition, allocation weights and custodians are undisclosed with no independently reconciled reserve report found as of Nov 2026, and issuer keys can mint rcUSD and replace the minting logic; US, China/Hong Kong and sanctioned-country residents are barred.',
-        cost: 'the $100 stays at risk until redeemed',
+        cost: 'the $50 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -305,11 +305,11 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
   b14g: {
     verdict:
       'A live points program on a dual-staking layer — but the 31 Oct 2026 incident (~97M CORE, ~$1.47M withdrawn without authorisation) and a TVL collapse from ~$174M to ~$96M make this the highest-incident-risk farm in the Top 20.',
-    meta: { venue: 'b14g Core', capital: '$100', gas: '$4', hold: '30d', risk: 'High', core: 'BTC staking · Points live · Incident risk' },
+    meta: { venue: 'b14g Core', capital: '$250', gas: '$4', hold: '30d', risk: 'High', core: 'BTC staking · Points live · Incident risk' },
     steps: [
       {
         text: 'Stake BTC self-custodially through b14g’s Merge Marketplace (app.b14g.xyz/marketplace) and match with a CORE staker to unlock higher dual-staking reward tiers; BTC staking itself is unaffected by the reward split.',
-        cost: '$100 of capital and about $2 of gas',
+        cost: '$250 of capital and about $2 of gas; sized so round-trip gas (~$4) is ~1.6% of the deposit',
         time: '15 minutes to set up',
       },
       {
@@ -329,7 +329,7 @@ export const TOP20_PLANS: Record<string, ProtocolPlan> = {
       },
       {
         text: 'Risk: on 31 Oct 2026 ~97M CORE staked through b14g was withdrawn without authorisation (~$1.47M) and contracts were paused ~66 minutes later; b14g said BTC remains timelocked and unaffected, but whether the Point Program and Marketplace run normally after the incident was not verified.',
-        cost: 'the $100 stays at risk until unbonded',
+        cost: 'the $250 stays at risk until unbonded',
         time: 'ongoing',
       },
     ],
@@ -436,11 +436,11 @@ Object.assign(TOP20_PLANS, {
   'project-x': {
     verdict:
       'The least transparent farm in the Top 20: a community-run DEX with no published docs, team, audits or fee schedule, and a points program whose status is conflicted between sources. Farm only for LP fees and treat any points as unconfirmed.',
-    meta: { venue: 'Project X HyperEVM', capital: '$50', gas: '$1', hold: '30d', risk: 'High', core: 'kHYPE LP · Fees only · Points unverified' },
+    meta: { venue: 'Project X HyperEVM', capital: '$150', gas: '$1', hold: '30d', risk: 'High', core: 'kHYPE LP · Fees only · Points unverified' },
     steps: [
       {
-        text: 'Provide $50 of liquidity to the kHYPE pool on Project X (HyperEVM) — the lead pool for LP points — picking a concentrated range and a fee tier from 0.01% to 2%; gas is paid in HYPE.',
-        cost: '$50 of capital and about $0.50 of gas',
+        text: 'Provide $150 of liquidity to the kHYPE pool on Project X (HyperEVM) — the lead pool for LP points — picking a concentrated range and a fee tier from 0.01% to 2%; gas is paid in HYPE.',
+        cost: '$150 of capital and about $0.50 of gas',
         time: '15 minutes to set up',
       },
       {
@@ -460,7 +460,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: no docs, no team, no audits published as of Nov 2026; PRJX is mentioned in the roadmap with no confirmed TGE; treat the whole position as high-risk and size it accordingly.',
-        cost: 'the $50 stays at risk until removed',
+        cost: 'the $150 stays at risk until removed',
         time: 'ongoing',
       },
     ],
@@ -532,11 +532,11 @@ Object.assign(TOP20_PLANS, {
   hyperithm: {
     verdict:
       'A regulated Tokyo/Seoul asset manager curating Morpho and Kamino vaults — the most TradFi-credible curator in the set — but check withdrawable liquidity first: the cbBTC Apex vault had only ~$1.1K of $2.24M withdrawable at the Dec 2026 check.',
-    meta: { venue: 'Morpho Monad', capital: '$100', gas: '$1', hold: '30d', risk: 'Medium-High', core: 'Morpho Monad · 8.57% APY · Check liquidity' },
+    meta: { venue: 'Morpho Monad', capital: '$150', gas: '$1', hold: '30d', risk: 'Medium-High', core: 'Morpho Monad · 8.57% APY · Check liquidity' },
     steps: [
       {
-        text: 'Deposit $100 of cbBTC into the Hyperithm cbBTC Apex vault on Morpho (Monad) — created 24 Feb 2026, ~100% allocated to one market (aHyperBTC/cbBTC, 77% LLTV), net APY 8.57% after a 10% performance fee as of 3 Dec 2026.',
-        cost: '$100 of capital and about $0.50 of gas',
+        text: 'Deposit $150 of cbBTC into the Hyperithm cbBTC Apex vault on Morpho (Monad) — created 24 Feb 2026, ~100% allocated to one market (aHyperBTC/cbBTC, 77% LLTV), net APY 8.57% after a 10% performance fee as of 3 Dec 2026.',
+        cost: '$150 of capital and about $0.50 of gas',
         time: '15 minutes to set up',
       },
       {
@@ -556,7 +556,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: single-collateral concentration (~100% in one market) plus curator risk with no on-chain succession mechanism if the firm is disrupted; no Hyperithm points program or token exists.',
-        cost: 'the $100 stays at risk until redeemed',
+        cost: 'the $150 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -596,11 +596,11 @@ Object.assign(TOP20_PLANS, {
   'k3-capital': {
     verdict:
       'Two realised curator-judgement losses in two years — ~$2M on deUSD/Stream Finance (Nov 2024) and ~$3.43M when the sBOLD vault was drained in a flash-loan pricing-bug exploit (18 Nov 2026). Farm the plain lending vaults, never sBOLD, until a post-mortem is verified.',
-    meta: { venue: 'Morpho HyperEVM', capital: '$100', gas: '$1', hold: '30d', risk: 'High', core: 'Morpho HyperEVM · 5% fee · Avoid sBOLD' },
+    meta: { venue: 'Morpho HyperEVM', capital: '$150', gas: '$1', hold: '30d', risk: 'High', core: 'Morpho HyperEVM · 5% fee · Avoid sBOLD' },
     steps: [
       {
-        text: 'Deposit $100 of USDC into the K3 USDC Vault V2 on Morpho (HyperEVM, ~$1.2M at the Nov 2026 snapshot, 5% performance fee) and hold the share token; the vault lends to curator-selected markets.',
-        cost: '$100 of capital and about $0.50 of gas',
+        text: 'Deposit $150 of USDC into the K3 USDC Vault V2 on Morpho (HyperEVM, ~$1.2M at the Nov 2026 snapshot, 5% performance fee) and hold the share token; the vault lends to curator-selected markets.',
+        cost: '$150 of capital and about $0.50 of gas',
         time: '15 minutes to set up',
       },
       {
@@ -620,7 +620,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: curator-judgement risk is the primary risk — K3’s own high-LLTV vaults (94.5–96.5% in the ETH Maxi vault) concentrate risk in Lido/Ether.fi infrastructure and slashing; no K3 points program or token exists.',
-        cost: 'the $100 stays at risk until redeemed',
+        cost: 'the $150 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
@@ -660,11 +660,11 @@ Object.assign(TOP20_PLANS, {
   clearstar: {
     verdict:
       'A realised 29.9% share-price write-down in its largest vault (Clearstar Yield USDC, 25 June 2026, after Resolv USR exposure) with no public explanation found — check collateral before depositing. No audits listed, no points program, no token.',
-    meta: { venue: 'Morpho Base', capital: '$100', gas: '$1', hold: '30d', risk: 'High', core: 'Morpho Base · 0% fee · 29.9% write-down' },
+    meta: { venue: 'Morpho Base', capital: '$150', gas: '$1', hold: '30d', risk: 'High', core: 'Morpho Base · 0% fee · 29.9% write-down' },
     steps: [
       {
-        text: 'Deposit $100 of USDC into Clearstar Base RWA on Morpho (Base) — created 22 Jan 2026, 0% performance fee, net APY 4.89% as of 3 Dec 2026 — and hold the share token.',
-        cost: '$100 of capital and about $0.50 of gas',
+        text: 'Deposit $150 of USDC into Clearstar Base RWA on Morpho (Base) — created 22 Jan 2026, 0% performance fee, net APY 4.89% as of 3 Dec 2026 — and hold the share token.',
+        cost: '$150 of capital and about $0.50 of gas',
         time: '15 minutes to set up',
       },
       {
@@ -684,7 +684,7 @@ Object.assign(TOP20_PLANS, {
       },
       {
         text: 'Risk: single-market concentration (~99% in mGLO/USDC for Base RWA, 100% in syrupUSDG/USDC for Core USDG) at 91.5% LLTV means a collateral depeg hits depositors hard — the June 2026 29.9% write-down in Yield USDC is the realised example; no smart-contract audits are listed for Clearstar.',
-        cost: 'the $100 stays at risk until redeemed',
+        cost: 'the $150 stays at risk until redeemed',
         time: 'ongoing',
       },
     ],
