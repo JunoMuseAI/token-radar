@@ -34,17 +34,25 @@ import { TOP20_PLANS } from './plans.ts';
 //                  factor 1.0, no boost and no penalty.
 //   growth      = clamp(change_7d, -60, 120) per cent
 //   growthMult  = 1 + (growth / 100) x GROWTH_WEIGHT
-//   implied     = max(1, round(curve value x growthMult x odds))
+//   implied     = max(1, round(curve value x growthMult x odds)) for a candidate;
+//                 = $1 gate floor for an excluded row (launch value $0, odds 0)
 //
 // A protocol whose token already trades in the real world is never ranked as a launch candidate:
 // lib/verified.ts records the 49 protocols checked outside the snapshot on 2026-12-06 (all 40
 // watchlist members plus the previous board's top 30) and flags the ones whose token trades, plus
 // the infrastructure that never launches one (Canonical Bridge, the Lightning Network). Flagged rows
-// stay on the board - the watchlist must be covered in full - but their odds are set to effectively
-// zero, so they sink to the bottom, and the dashboard says so in plain language. A literal odds of
-// zero would make the implied value zero and fail the board's positivity rule, so the floor is an
-// epsilon of 1e-5: small enough to sink every flagged row below the real candidates, large enough
-// to keep the value a positive whole dollar.
+// stay on the board - the watchlist must be covered in full, and 9 of the 17 flagged rows are
+// watchlist members, so removing them would break coverage - but they are separated from the
+// ranking in three distinct layers, never by fudging a number:
+//   eligibility: verificationStatus() decides candidate vs excluded, from the verified list
+//     plus the Canonical Bridge category rule; the model never reads a protocol name.
+//   valuation: an excluded row's launch odds are 0 and its launch value is $0, full stop.
+//     Its curve value is still computed and shown, so the audit can see what was set aside.
+//   gate floor: board.json still needs a positive whole dollar per row, so an excluded row
+//     carries $1, labelled everywhere as the gate floor, never as a valuation. The $1 is not
+//     an odds epsilon and not a probability: it exists only because a literal $0 would fail
+//     the board's positivity rule. All 17 excluded rows share the floor and sit at ranks
+//     184-200, below every real candidate, ordered by slug among themselves.
 //
 // Both parts are tested before they are trusted. The size curve is held out twice: once on a random
 // 70/30 split of the live protocols (split by a deterministic hash of the slug), once walk-forward on
@@ -92,7 +100,7 @@ export interface ModelConstants {
   shrink_k: number;
   decay_start_years: number;
   decay_rate: number;
-  odds_epsilon: number;
+  gate_floor_usd: number;
   growth_weight: number;
   growth_floor: number;
   growth_cap: number;
@@ -113,7 +121,7 @@ export const MODEL: ModelConstants = {
   shrink_k: 20,
   decay_start_years: 3,
   decay_rate: 1.0,
-  odds_epsilon: 1e-5,
+  gate_floor_usd: 1,
   growth_weight: 0.5,
   growth_floor: -60,
   growth_cap: 120,
@@ -177,6 +185,8 @@ export interface BoardRow {
   implied_value_usd: number;
   model: {
     curve_value: number;
+    launch_value_usd: number;
+    gate_floor: boolean;
     curve_a: number;
     curve_b: number;
     curve_b_raw: number | null;
@@ -229,6 +239,9 @@ export interface RadarRow {
   token_status: TokenStatus;
   status_note: string | null;
   implied_value_usd: number;
+  launch_value_usd: number;
+  gate_floor: boolean;
+  excluded: boolean;
   curve_value_usd: number;
   odds: number;
   curve_a: number;
@@ -713,7 +726,7 @@ function brierScoreDecayed(weights: number[], rows: OddsRow[], features: string[
 }
 
 /** One protocol's fitted launch odds under the serving odds model, with the age decay applied.
- *  The decay multiplies the fitted odds by 1 / (1 + 0.5 x years past three) where the protocol
+ *  The decay multiplies the fitted odds by 1 / (1 + decay_rate x years past three) where the protocol
  *  has run more than three years with no token, and by 1.0 otherwise. */
 export function oddsFor(protocol: SnapshotProtocol, asOf: string, odds: OddsModel, model: ModelConstants = MODEL): number {
   const features = oddsFeatures(protocol, odds.category_rates, model);
@@ -724,9 +737,10 @@ export function oddsFor(protocol: SnapshotProtocol, asOf: string, odds: OddsMode
 
 /** The curve value, the growth adjustment and the launch odds behind one protocol's implied value.
  *  A flagged protocol - its token already trades, or it is infrastructure that never launches one -
- *  gets its odds set to the epsilon floor, so it sinks to the bottom of the board while staying a
- *  positive whole dollar. The epsilon is applied without the four-decimal rounding, which would
- *  round it to zero. */
+ *  has launch odds 0 and launch value $0: it is not a candidate, and no small epsilon pretends
+ *  otherwise. board.json still carries $1 for it (the gate floor, MODEL.gate_floor_usd), because
+ *  the gate requires every implied value to be a positive whole dollar; the $1 is labelled as a
+ *  floor in the dashboard and the README, never shown as a valuation. */
 export function impliedValue(
   protocol: SnapshotProtocol,
   asOf: string,
@@ -735,6 +749,8 @@ export function impliedValue(
   odds: OddsModel | null,
 ): {
   implied: number;
+  launchValue: number;
+  gateFloor: boolean;
   curveValue: number;
   odds: number;
   growthPct: number;
@@ -757,12 +773,13 @@ export function impliedValue(
   const tokenStatus = verificationStatus(protocol) ?? 'pre-token';
   const excluded = tokenStatus !== 'pre-token';
   const pOdds = excluded
-    ? model.odds_epsilon
+    ? 0
     : odds === null
       ? 1
       : Math.round(oddsFor(protocol, asOf, odds, model) * 1e4) / 1e4;
-  const implied = Math.max(1, Math.round(curveValue * growthMult * pOdds));
-  return { implied, curveValue, odds: pOdds, growthPct, growthMult, age, curveA: fit.a, curveB: fit.b, curveBRaw: fit.b_raw, curvePeers: fit.peers, curveFromGlobal: fit.from_global, tokenStatus, excluded };
+  const launchValue = excluded ? 0 : Math.max(1, Math.round(curveValue * growthMult * pOdds));
+  const implied = excluded ? model.gate_floor_usd : launchValue;
+  return { implied, launchValue, gateFloor: excluded, curveValue, odds: pOdds, growthPct, growthMult, age, curveA: fit.a, curveB: fit.b, curveBRaw: fit.b_raw, curvePeers: fit.peers, curveFromGlobal: fit.from_global, tokenStatus, excluded };
 }
 
 /** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
@@ -878,6 +895,8 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     implied_value_usd: s.implied,
     model: {
       curve_value: Math.round(s.curveValue),
+      launch_value_usd: s.launchValue,
+      gate_floor: s.gateFloor,
       curve_a: s.curveA,
       curve_b: s.curveB,
       curve_b_raw: s.curveBRaw,
@@ -1071,7 +1090,7 @@ function separatedSteps(p: SnapshotProtocol, status: TokenStatus): FarmStep[] {
       time: '5 minutes to read the status',
     },
     {
-      text: `The board keeps the ${p.name} row only so the separation is auditable: it was checked against the live market on ${VERIFIED_CHECKED} and set aside with an implied value near zero.`,
+      text: `The board keeps the ${p.name} row only so the separation is auditable: it was checked against the live market on ${VERIFIED_CHECKED} and set aside with launch value $0; the $1 the board carries for it is the gate's positive-value floor, not a valuation.`,
       cost: 'nothing',
       time: '5 minutes',
     },
@@ -1149,9 +1168,10 @@ function exitFor(p: SnapshotProtocol): string {
   return `Before you withdraw, check ${name}'s own redemption or unstaking terms — some vaults settle in days, not instantly — and redeem through the protocol's own app, never a third-party claim link.`;
 }
 
-/** The separated rows, for the dashboard's Live / Excluded view: every board row the real-world
+/** The separated rows, for the dashboard's Audited Excluded view: every board row the real-world
  * verification flagged, biggest TVL first, with the status, the token it rests on and the
- * evidence that decided it. These are the rows the board sank to ranks 184-200. */
+ * evidence that decided it. These are the rows at ranks 184-200: launch value $0, board value
+ * the $1 gate floor, ordered by slug among themselves. */
 export function liveRows(board: BoardRow[]): LiveRow[] {
   return board
     .filter((r) => r.token_status !== 'pre-token')
@@ -1206,6 +1226,9 @@ export function radarRow(row: BoardRow, watchlist: boolean): RadarRow {
     token_status: row.token_status,
     status_note: statusNote(row.token_status),
     implied_value_usd: row.implied_value_usd,
+    launch_value_usd: row.model.launch_value_usd,
+    gate_floor: row.model.gate_floor,
+    excluded: row.token_status !== 'pre-token',
     curve_value_usd: row.model.curve_value,
     odds: row.model.odds,
     curve_a: row.model.curve_a,

@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/token-radar-01/JunoMuseAI/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/JunoMuseAI/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Token launch radar: ranks 200 pre-token DeFi protocols by implied launch value, priced from a fitted size curve times a fitted launch-odds model, both checked on held-out data, with concrete farm plans and a no-network dashboard.
+Token launch radar: ranks 183 pre-token DeFi protocols by implied launch value, priced from a fitted size curve times a fitted launch-odds model, both checked on held-out data, with concrete farm plans and a no-network dashboard. A further 17 rows the real-world verification separated out stay on the board at ranks 184–200 with launch value $0 and a $1 gate floor (see below), so the board holds 200 rows and covers the 40-protocol watchlist in full.
 
 ## Run it
 
@@ -42,11 +42,21 @@ excluded from every fit. A token that already trades in the real world is
 never ranked as a launch candidate: 49 protocols (all 40 watchlist members
 plus the previous board's top 30) were checked outside the snapshot on
 2026-12-06, and the 17 whose token trades — plus the infrastructure that never
-launches one (Canonical Bridge, the Lightning Network) — stay on the board
-with their odds set to effectively zero, so they sink to the bottom and are
-tagged as excluded in the dashboard.
+launches one (Canonical Bridge, the Lightning Network) — are separated from
+the ranking in three layers. Eligibility comes from lib/verified.ts (the
+verified list plus the Canonical Bridge category rule); valuation gives a
+separated row launch odds 0 and launch value $0, with its curve value still
+computed and shown; and board.json carries $1 for it, labelled everywhere as
+the gate's positive-value floor, never as a valuation. The $1 is not an odds
+epsilon and not a probability: it exists only because the gate requires every
+implied value to be a positive whole dollar. Nine of the 17 are watchlist
+members, so they cannot be dropped from the board without breaking watchlist
+coverage. The dashboard shows the 183 ranked candidates on the main board, the
+17 separated rows on their own Audited Excluded tab with status, token and
+evidence, and a Model Audit tab that works one complete valuation chain (Veda,
+rank 2) step by step from snapshot inputs to implied value.
 
-Farm plans are generated per protocol: seven steps with a cost and a duration,
+Farm plans are generated per protocol: five steps with a cost and a duration,
 using chain-aware gas estimates and actions chosen for the protocol's category.
 
 ## How the model is validated
@@ -58,7 +68,7 @@ random 70/30 split of the 119 live protocols (split by a deterministic hash of
 the slug, so the same split recurs every run), the curve predicts real market
 caps with a blind miss of x4.27 — the typical prediction lands within a factor
 of 4.27 of the real market cap — against x4.82 for the peer median. On a
-walk-forward split (fitted on the 43 protocols listed before 2026-02-28,
+walk-forward split (fitted on the 43 protocols listed before 2024-02-28,
 tested on the 44 listed after), the curve misses by x2.81 against x4.93 for
 the median. Held out means the fit never saw the test protocols: these are
 predictions of market caps the curve was not fitted on, not in-sample errors.
@@ -166,7 +176,9 @@ asks the board to cover, defined as pre-token protocols holding at least fifty
 million dollars of TVL and not a wrapped, staked, or bridged product of
 something that already trades. The board must contain every one of them; the
 other 160 rows are the early radar's own additions, chosen by TVL from the
-pre-token protocols below that floor.
+pre-token protocols below that floor. Of the 200 rows, 183 are ranked launch
+candidates and 17 are separated rows (launch value $0, $1 gate floor), so the
+ranked board is 183 rows: 31 watchlist members plus 152 early candidates.
 
 ---
 
